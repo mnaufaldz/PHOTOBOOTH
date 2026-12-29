@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Naufaldz Photobooth</title>
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link rel="preconnect" href="https://gstatic.com" crossorigin />
+  <link href="https://googleapis.com" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="screenFlash" class="screen-flash" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">NAUFALDZ</span>
+      <span class="brand-tag">BOOTH // 01</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="langToggle" class="icon-btn mono" type="button" aria-label="Switch Language">
+        ID / EN
+      </button>
+      <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle Theme">
+        <svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- KOLOM KIRI: KAMERA / INPUT & KONTROL SESI -->
+    <section class="studio-stage">
+      <div class="mode-switcher" role="tablist">
+        <button id="tabCamera" class="mode-tab active" type="button" data-i18n="mode_camera">Kamera Langsung</button>
+        <button id="tabUpload" class="mode-tab" type="button" data-i18n="mode_upload">Unggah Galeri</button>
+      </div>
+
+      <!-- VIEWFINDER KAMERA -->
+      <div id="cameraPanel" class="viewfinder-card">
+        <div class="viewfinder-hud top">
+          <div class="rec-badge">
+            <span id="recDot" class="rec-dot"></span>
+            <span id="recStatus" class="mono">STANDBY</span>
+          </div>
+          <div class="hud-controls">
+            <button id="flashToggleBtn" class="hud-pill mono" type="button" title="Screen Flash">
+              FLASH: <span id="flashState">ON</span>
+            </button>
+            <button id="flipCamBtn" class="hud-pill" type="button" title="Ganti Kamera">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M20 7h-3l-2-2H9L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2z"></path>
+                <path d="M9 13a3 3 0 0 1 5.12-2.12L15 12m0 0v-3m0 3h-3"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="video-wrapper">
+          <video id="videoPreview" autoplay playsinline muted></video>
+          <div id="cameraFallback" class="camera-fallback hidden">
+            <p data-i18n="cam_denied">Akses kamera tidak aktif atau ditolak. Izinkan kamera di browser atau gunakan mode Unggah Galeri.</p>
+            <button id="retryCamBtn" class="btn-secondary" type="button" data-i18n="retry_cam">Aktifkan Kamera</button>
+          </div>
+          <div id="countdownOverlay" class="countdown-overlay hidden">
+            <span id="countdownNumber" class="mono">3</span>
+          </div>
+          <div class="viewfinder-crosshair" aria-hidden="true"></div>
+        </div>
+
+        <div class="viewfinder-hud bottom">
+          <span id="slotIndicator" class="mono">SLOT 0 / 4</span>
+          <span class="mono" id="filterLabelHud">FILTER: NORMAL</span>
+        </div>
+      </div>
+
+      <!-- PANEL UPLOAD GALERI -->
+      <div id="uploadPanel" class="upload-card hidden">
+        <div class="upload-box" id="dropZone">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <path d="M21 15l-5-5L5 21"></path>
+          </svg>
+          <p class="upload-title" data-i18n="upload_title">Pilih foto dari perangkat</p>
+          <p class="upload-sub" data-i18n="upload_sub">Bisa pilih beberapa foto sekaligus sesuai jumlah slot layout</p>
+          <label class="btn-secondary file-label">
+            <span data-i18n="choose_files">Pilih File Foto</span>
+            <input id="galleryInput" type="file" accept="image/*" multiple hidden />
+          </label>
+        </div>
+      </div>
+
+      <!-- KONTROL PENGATURAN & SHUTTER -->
+      <div class="control-deck">
+        <div class="deck-row">
+          <div class="control-group">
+            <label class="control-label" data-i18n="label_layout">Layout</label>
+            <div class="segmented" id="layoutGroup">
+              <button type="button" class="seg-btn active" data-layout="strip4">4 Strip</button>
+              <button type="button" class="seg-btn" data-layout="strip3">3 Strip</button>
+              <button type="button" class="seg-btn" data-layout="grid4">2x2 Grid</button>
+              <button type="button" class="seg-btn" data-layout="single">1 Foto</button>
+            </div>
+          </div>
+
+          <div class="control-group" id="timerControlGroup">
+            <label class="control-label" data-i18n="label_timer">Timer</label>
+            <div class="segmented" id="timerGroup">
+              <button type="button" class="seg-btn" data-timer="0">0s</button>
+              <button type="button" class="seg-btn active" data-timer="3">3s</button>
+              <button type="button" class="seg-btn" data-timer="5">5s</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PILIHAN 12 FILTER KEKINIAN -->
+        <div class="control-group">
+          <label class="control-label" data-i18n="label_filter">Filter Kamera</label>
+          <div class="filter-strip" id="filterStrip">
+            <button type="button" class="filter-chip active" data-filter="none">Normal</button>
+            <button type="button" class="filter-chip" data-filter="contrast(1.06) brightness(1.05) saturate(1.28) sepia(0.18) hue-rotate(-8deg)">Golden Hour</button>
+            <button type="button" class="filter-chip" data-filter="contrast(1.08) saturate(1.18) sepia(0.12)">Warm Film</button>
+            <button type="button" class="filter-chip" data-filter="contrast(1.02) brightness(1.06) saturate(1.12) sepia(0.08) hue-rotate(-10deg)">Peach Skin</button>
+            <button type="button" class="filter-chip" data-filter="contrast(0.88) brightness(1.06) saturate(0.82) sepia(0.16)">Fade Vintage</button>
+            <button type="button" class="filter-chip" data-filter="sepia(0.32) contrast(1.12) brightness(0.96)">Retro 90s</button>
+            <button type="button" class="filter-chip" data-filter="contrast(0.94) brightness(1.05) saturate(0.85) hue-rotate(-6deg)">Soft Pastel</button>
+            <button type="button" class="filter-chip" data-filter="contrast(1.14) brightness(0.94) saturate(1.15) hue-rotate(18deg)">Tokyo Night</button>
+            <button type="button" class="filter-chip" data-filter="contrast(1.1) saturate(1.1) hue-rotate(12deg) brightness(1.02)">Cool Tone</button>
+            <button type="button" class="filter-chip" data-filter="grayscale(1) contrast(1.22)">B&W Studio</button>
+            <button type="button" class="filter-chip" data-filter="grayscale(1) contrast(1.48) brightness(0.92)">Noir Dramatic</button>
+            <button type="button" class="filter-chip" data-filter="contrast(1.28) saturate(1.25) brightness(0.95)">High Contrast</button>
+          </div>
+        </div>
+        
+        <!-- TOMBOL SHUTTER UTAMA -->
+        <div class="shutter-bar" id="cameraActionBar">
+          <button id="resetAllBtn" class="btn-ghost" type="button" data-i18n="btn_reset">Reset Sesi</button>
+          <button id="shutterBtn" class="shutter-trigger" type="button" aria-label="Mulai Foto">
+            <span class="shutter-core"></span>
+          </button>
+          <span class="shutter-hint mono" id="shutterHint" data-i18n="hint_capture">MULAI SESI</span>
+        </div>
+
+        <!-- SLOT THUMBNAIL UNTUK RE-TAKE PER FOTO -->
+        <div class="slots-bar">
+          <div class="slots-header">
+            <span class="control-label" data-i18n="label_slots">Slot Foto (Klik slot untuk ulangi / ganti)</span>
+          </div>
+          <div id="slotThumbs" class="slot-thumbs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- KOLOM KANAN: PRATINJAU CETAKAN & KUSTOMISASI -->
+    <aside class="print-stage">
+      <div class="print-header">
+        <span class="control-label" data-i18n="preview_title">Pratinjau Hasil Cetak</span>
+        <span class="mono print-dim" id="canvasSizeLabel">PNG / JPG</span>
+      </div>
+
+      <div class="canvas-stage">
+        <canvas id="outputCanvas"></canvas>
+      </div>
+
+      <div class="customizer-panel">
+        <!-- PILIHAN WARNA FRAME -->
+        <div class="control-group">
+          <label class="control-label" data-i18n="label_frame">Warna Kertas Bingkai</label>
+          <div class="swatch-row" id="frameSwatches">
+            <button type="button" class="swatch active" data-bg="#FFFFFF" data-fg="#18181B" style="background:#FFFFFF" title="Classic White"></button>
+            <button type="button" class="swatch" data-bg="#141416" data-fg="#F4F4F5" style="background:#141416" title="Midnight Noir"></button>
+            <button type="button" class="swatch" data-bg="#F3EFE6" data-fg="#3E362E" style="background:#F3EFE6" title="Warm Cream"></button>
+            <button type="button" class="swatch" data-bg="#DCE2DC" data-fg="#243026" style="background:#DCE2DC" title="Sage Mist"></button>
+            <button type="button" class="swatch" data-bg="#F2DEDE" data-fg="#4A2528" style="background:#F2DEDE" title="Blush Rose"></button>
+            <button type="button" class="swatch" data-bg="#1E293B" data-fg="#E2E8F0" style="background:#1E293B" title="Cobalt Ink"></button>
+          </div>
+        </div>
+
+        <!-- PILIHAN MOTIF / POLA FRAME -->
+        <div class="control-group">
+          <label class="control-label" data-i18n="label_pattern">Motif Bingkai</label>
+          <div class="segmented" id="patternGroup">
+            <button type="button" class="seg-btn active" data-pattern="solid" data-i18n="pat_solid">Polos</button>
+            <button type="button" class="seg-btn" data-pattern="polkadot">Polkadot</button>
+            <button type="button" class="seg-btn" data-pattern="grid">Grid</button>
+            <button type="button" class="seg-btn" data-pattern="film">35mm Film</button>
+          </div>
+        </div>
+
+        <!-- CAPTION & FONT -->
+        <div class="control-group">
+          <label class="control-label" for="captionInput" data-i18n="label_caption">Teks Caption (Opsional)</label>
+          <input id="captionInput" class="text-input" type="text" maxlength="34" placeholder="Tulis catatan singkat..." data-i18n-placeholder="ph_caption" />
+          <div class="font-row" id="fontSelector">
+            <button type="button" class="font-btn active" data-font="'Plus Jakarta Sans', sans-serif">Modern</button>
+            <button type="button" class="font-btn" data-font="'Instrument Serif', serif" style="font-family:'Instrument Serif', serif; font-size:15px;">Editorial</button>
+            <button type="button" class="font-btn" data-font="'Caveat', cursive" style="font-family:'Caveat', cursive; font-size:16px;">Handwritten</button>
+            <button type="button" class="font-btn" data-font="'Space Mono', monospace" style="font-family:'Space Mono', monospace; font-size:11px;">Typewriter</button>
+          </div>
+        </div>
+
+        <div class="export-actions">
+          <button id="downloadPngBtn" class="btn-primary" type="button">
+            <span data-i18n="dl_png">Unduh PNG</span>
+          </button>
+          <button id="downloadJpgBtn" class="btn-secondary" type="button">
+            <span data-i18n="dl_jpg">Unduh JPG</span>
+          </button>
+          <button id="shareBtn" class="btn-secondary icon-only" type="button" title="Share">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <input id="singleSlotInput" type="file" accept="image/*" hidden />
+  <script src="script.js"></script>
+</body>
+</html>
