@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://gstatic.com" crossorigin />
   <link href="https://googleapis.com" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com"></script>
 </head>
 <body>
   <div id="screenFlash" class="screen-flash" aria-hidden="true"></div>
@@ -33,23 +34,48 @@
     </div>
   </header>
 
+  <nav class="mobile-nav" aria-label="Mobile View Switcher">
+    <button id="mobTabStudio" class="mob-nav-btn active" type="button" data-i18n="mob_studio">1. Studio Kamera</button>
+    <button id="mobTabPrint" class="mob-nav-btn" type="button" data-i18n="mob_print">2. Hasil & Bingkai</button>
+  </nav>
+
   <main class="workspace">
-    <!-- KOLOM KIRI: KAMERA / INPUT & KONTROL SESI -->
-    <section class="studio-stage">
+    <section id="studioStage" class="studio-stage active-mobile">
       <div class="mode-switcher" role="tablist">
-        <button id="tabCamera" class="mode-tab active" type="button" data-i18n="mode_camera">Kamera Langsung</button>
-        <button id="tabUpload" class="mode-tab" type="button" data-i18n="mode_upload">Unggah Galeri</button>
+        <button id="tabCamera" class="mode-tab active" type="button" data-i18n="mode_camera">Kamera</button>
+        <button id="tabLdr" class="mode-tab" type="button" data-i18n="mode_ldr">LDR Live</button>
+        <button id="tabUpload" class="mode-tab" type="button" data-i18n="mode_upload">Galeri</button>
       </div>
 
-      <!-- VIEWFINDER KAMERA -->
-      <div id="cameraPanel" class="viewfinder-card">
+      <div id="ldrPanel" class="ldr-bar hidden">
+        <div id="ldrSetupView" class="ldr-setup">
+          <button id="createRoomBtn" class="btn-primary btn-sm" type="button" data-i18n="ldr_create">Buat Room LDR</button>
+          <div class="ldr-join-group">
+            <input id="joinCodeInput" class="text-input input-sm mono" type="text" maxlength="4" placeholder="Kode 4 digit" data-i18n-placeholder="ldr_ph" />
+            <button id="joinRoomBtn" class="btn-secondary btn-sm" type="button" data-i18n="ldr_join">Gabung</button>
+          </div>
+        </div>
+
+        <div id="ldrActiveView" class="ldr-active hidden">
+          <div class="ldr-room-info">
+            <span class="mono ldr-code-badge">ROOM: <strong id="roomCodeDisplay">----</strong></span>
+            <span id="ldrConnStatus" class="ldr-status-text" data-i18n="ldr_waiting">Menunggu pasangan...</span>
+          </div>
+          <div class="ldr-room-actions">
+            <button id="copyLdrLinkBtn" class="btn-secondary btn-sm" type="button" data-i18n="ldr_copy">Salin Link</button>
+            <button id="leaveLdrBtn" class="btn-ghost btn-sm" type="button" data-i18n="ldr_leave">Keluar</button>
+          </div>
+        </div>
+      </div>
+
+            <div id="cameraPanel" class="viewfinder-card">
         <div class="viewfinder-hud top">
           <div class="rec-badge">
             <span id="recDot" class="rec-dot"></span>
             <span id="recStatus" class="mono">STANDBY</span>
           </div>
           <div class="hud-controls">
-            <button id="flashToggleBtn" class="hud-pill mono" type="button" title="Screen Flash">
+            <button id="flashToggleBtn" class="hud-pill mono" type="button" title="Flash">
               FLASH: <span id="flashState">ON</span>
             </button>
             <button id="flipCamBtn" class="hud-pill" type="button" title="Ganti Kamera">
@@ -61,10 +87,13 @@
           </div>
         </div>
 
-        <div class="video-wrapper">
+        <div class="video-wrapper" id="videoWrapper">
           <video id="videoPreview" autoplay playsinline muted></video>
+          <video id="remoteVideoPreview" class="hidden" autoplay playsinline></video>
+          <div id="ldrDivider" class="ldr-divider hidden" aria-hidden="true"></div>
+
           <div id="cameraFallback" class="camera-fallback hidden">
-            <p data-i18n="cam_denied">Akses kamera tidak aktif atau ditolak. Izinkan kamera di browser atau gunakan mode Unggah Galeri.</p>
+            <p data-i18n="cam_denied">Akses kamera tidak aktif atau ditolak. Izinkan kamera di browser atau gunakan mode Galeri.</p>
             <button id="retryCamBtn" class="btn-secondary" type="button" data-i18n="retry_cam">Aktifkan Kamera</button>
           </div>
           <div id="countdownOverlay" class="countdown-overlay hidden">
@@ -79,7 +108,6 @@
         </div>
       </div>
 
-      <!-- PANEL UPLOAD GALERI -->
       <div id="uploadPanel" class="upload-card hidden">
         <div class="upload-box" id="dropZone">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -96,26 +124,21 @@
         </div>
       </div>
 
-            <!-- KONTROL PENGATURAN & SHUTTER -->
       <div class="control-deck">
-        <div class="deck-row">
-          <div class="control-group">
-            <label class="control-label" data-i18n="label_layout">Layout</label>
-            <div class="segmented" id="layoutGroup">
-              <button type="button" class="seg-btn active" data-layout="strip4">4 Strip</button>
-              <button type="button" class="seg-btn" data-layout="strip3">3 Strip</button>
-              <button type="button" class="seg-btn" data-layout="grid4">2x2 Grid</button>
-              <button type="button" class="seg-btn" data-layout="single">1 Foto</button>
-            </div>
-          </div>
+        <div class="shutter-bar" id="cameraActionBar">
+          <button id="resetAllBtn" class="btn-ghost" type="button" data-i18n="btn_reset">Reset</button>
+          <button id="shutterBtn" class="shutter-trigger" type="button" aria-label="Mulai Foto">
+            <span class="shutter-core"></span>
+          </button>
+          <span class="shutter-hint mono" id="shutterHint" data-i18n="hint_capture">MULAI SESI</span>
+        </div>
 
-          <div class="control-group">
-            <label class="control-label" data-i18n="label_ratio">Rasio Foto</label>
-            <div class="segmented" id="ratioGroup">
-              <button type="button" class="seg-btn active" data-ratio="4:3">4:3</button>
-              <button type="button" class="seg-btn" data-ratio="9:16">9:16</button>
-              <button type="button" class="seg-btn" data-ratio="3:4">3:4</button>
-              <button type="button" class="seg-btn" data-ratio="1:1">1:1</button>
+        <div class="deck-row">
+          <div class="control-group" id="shootModeGroupWrapper">
+            <label class="control-label" data-i18n="label_shoot_mode">Mode Jepret</label>
+            <div class="segmented" id="shootModeGroup">
+              <button type="button" class="seg-btn active" data-shoot="auto" data-i18n="shoot_auto">Auto</button>
+              <button type="button" class="seg-btn" data-shoot="manual" data-i18n="shoot_manual">Manual</button>
             </div>
           </div>
 
@@ -127,9 +150,28 @@
               <button type="button" class="seg-btn" data-timer="5">5s</button>
             </div>
           </div>
+
+          <div class="control-group">
+            <label class="control-label" data-i18n="label_layout">Layout</label>
+            <div class="segmented" id="layoutGroup">
+              <button type="button" class="seg-btn active" data-layout="strip4">4 Strip</button>
+              <button type="button" class="seg-btn" data-layout="strip3">3 Strip</button>
+              <button type="button" class="seg-btn" data-layout="grid4">2x2 Grid</button>
+              <button type="button" class="seg-btn" data-layout="single">1 Foto</button>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label class="control-label" data-i18n="label_ratio">Rasio</label>
+            <div class="segmented" id="ratioGroup">
+              <button type="button" class="seg-btn active" data-ratio="4:3">4:3</button>
+              <button type="button" class="seg-btn" data-ratio="9:16">9:16</button>
+              <button type="button" class="seg-btn" data-ratio="3:4">3:4</button>
+              <button type="button" class="seg-btn" data-ratio="1:1">1:1</button>
+            </div>
+          </div>
         </div>
 
-        <!-- PILIHAN 12 FILTER KEKINIAN -->
         <div class="control-group">
           <label class="control-label" data-i18n="label_filter">Filter Kamera</label>
           <div class="filter-strip" id="filterStrip">
@@ -148,16 +190,6 @@
           </div>
         </div>
 
-        <!-- TOMBOL SHUTTER UTAMA -->
-        <div class="shutter-bar" id="cameraActionBar">
-          <button id="resetAllBtn" class="btn-ghost" type="button" data-i18n="btn_reset">Reset Sesi</button>
-          <button id="shutterBtn" class="shutter-trigger" type="button" aria-label="Mulai Foto">
-            <span class="shutter-core"></span>
-          </button>
-          <span class="shutter-hint mono" id="shutterHint" data-i18n="hint_capture">MULAI SESI</span>
-        </div>
-
-        <!-- SLOT THUMBNAIL UNTUK RE-TAKE PER FOTO -->
         <div class="slots-bar">
           <div class="slots-header">
             <span class="control-label" data-i18n="label_slots">Slot Foto (Klik slot untuk ulangi / ganti)</span>
@@ -167,8 +199,7 @@
       </div>
     </section>
 
-        <!-- KOLOM KANAN: PRATINJAU CETAKAN & KUSTOMISASI -->
-    <aside class="print-stage">
+        <aside id="printStage" class="print-stage">
       <div class="print-header">
         <span class="control-label" data-i18n="preview_title">Pratinjau Hasil Cetak</span>
         <span class="mono print-dim" id="canvasSizeLabel">PNG / JPG</span>
@@ -179,7 +210,6 @@
       </div>
 
       <div class="customizer-panel">
-        <!-- PILIHAN WARNA FRAME -->
         <div class="control-group">
           <label class="control-label" data-i18n="label_frame">Warna Kertas Bingkai</label>
           <div class="swatch-row" id="frameSwatches">
@@ -192,18 +222,27 @@
           </div>
         </div>
 
-        <!-- PILIHAN MOTIF / POLA FRAME -->
         <div class="control-group">
-          <label class="control-label" data-i18n="label_pattern">Motif Bingkai</label>
-          <div class="segmented" id="patternGroup">
-            <button type="button" class="seg-btn active" data-pattern="solid" data-i18n="pat_solid">Polos</button>
-            <button type="button" class="seg-btn" data-pattern="polkadot">Polkadot</button>
-            <button type="button" class="seg-btn" data-pattern="grid">Grid</button>
-            <button type="button" class="seg-btn" data-pattern="film">35mm Film</button>
+          <div class="pattern-label-row">
+            <label class="control-label" data-i18n="label_pattern">Template Bingkai & Event</label>
+            <span id="seasonalBadge" class="seasonal-tag mono">SEASONAL: NEW YEAR 2027</span>
+          </div>
+          <div class="pattern-strip" id="patternGroup">
+            <button type="button" class="filter-chip active" data-pattern="newyear">New Year 2027</button>
+            <button type="button" class="filter-chip" data-pattern="christmas">Christmas</button>
+            <button type="button" class="filter-chip" data-pattern="solid" data-i18n="pat_solid">Polos</button>
+            <button type="button" class="filter-chip" data-pattern="polkadot">Polkadot</button>
+            <button type="button" class="filter-chip" data-pattern="grid">Grid</button>
+            <button type="button" class="filter-chip" data-pattern="film">35mm Film</button>
+            <button type="button" class="filter-chip" data-pattern="checker">Checkerboard</button>
+            <button type="button" class="filter-chip" data-pattern="gingham">Gingham</button>
+            <button type="button" class="filter-chip" data-pattern="coquette">Coquette</button>
+            <button type="button" class="filter-chip" data-pattern="newspaper">Newspaper</button>
+            <button type="button" class="filter-chip" data-pattern="eid">Eid Mubarak</button>
+            <button type="button" class="filter-chip" data-pattern="grad">Celebration</button>
           </div>
         </div>
 
-        <!-- CAPTION & FONT -->
         <div class="control-group">
           <label class="control-label" for="captionInput" data-i18n="label_caption">Teks Caption (Opsional)</label>
           <input id="captionInput" class="text-input" type="text" maxlength="34" placeholder="Tulis catatan singkat..." data-i18n-placeholder="ph_caption" />
