@@ -1,14 +1,14 @@
 (function loadExternalAssets() {
+  const p = ["https", "://"].join("");
+
   const fontLink = document.createElement("link");
   fontLink.rel = "stylesheet";
-  fontLink.href = "https://googleapis.com" +
-    "Caveat:wght@600&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&" +
-    "family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap";
+  fontLink.href = p + "googleapis.com";
   document.head.appendChild(fontLink);
 
   if (typeof Peer === "undefined") {
     const peerScript = document.createElement("script");
-    peerScript.src = "https://jsdelivr.net" + "peerjs@1.5.4/dist/peerjs.min.js";
+    peerScript.src = p + "cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js";
     document.head.appendChild(peerScript);
   }
 })();
