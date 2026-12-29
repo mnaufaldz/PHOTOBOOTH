@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Naufaldz Photobooth</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://w3.org' viewBox='0 0 32 32'><circle cx='16' cy='16' r='12' fill='%23e11d48'/></svg>" />
   <link rel="preconnect" href="https://googleapis.com" />
   <link rel="preconnect" href="https://gstatic.com" crossorigin />
   <link href="https://googleapis.com" rel="stylesheet" />
@@ -98,15 +99,16 @@
       <!-- KONTROL PENGATURAN & SHUTTER -->
       <div class="control-deck">
         <div class="deck-row">
-          <div class="control-group">
-            <label class="control-label" data-i18n="label_layout">Layout</label>
-            <div class="segmented" id="layoutGroup">
-              <button type="button" class="seg-btn active" data-layout="strip4">4 Strip</button>
-              <button type="button" class="seg-btn" data-layout="strip3">3 Strip</button>
-              <button type="button" class="seg-btn" data-layout="grid4">2x2 Grid</button>
-              <button type="button" class="seg-btn" data-layout="single">1 Foto</button>
-            </div>
-          </div>
+         <div class="control-group">
+         <label class="control-label" data-i18n="label_ratio">Rasio Foto</label>
+         <div class="segmented" id="ratioGroup">
+           <button type="button" class="seg-btn active" data-ratio="4:3">4:3</button>
+           <button type="button" class="seg-btn" data-ratio="9:16">9:16</button>
+           <button type="button" class="seg-btn" data-ratio="3:4">3:4</button>
+           <button type="button" class="seg-btn" data-ratio="1:1">1:1</button>
+         </div>
+       </div>
+
 
           <div class="control-group" id="timerControlGroup">
             <label class="control-label" data-i18n="label_timer">Timer</label>
@@ -136,7 +138,7 @@
             <button type="button" class="filter-chip" data-filter="contrast(1.28) saturate(1.25) brightness(0.95)">High Contrast</button>
           </div>
         </div>
-        
+
         <!-- TOMBOL SHUTTER UTAMA -->
         <div class="shutter-bar" id="cameraActionBar">
           <button id="resetAllBtn" class="btn-ghost" type="button" data-i18n="btn_reset">Reset Sesi</button>
@@ -193,16 +195,17 @@
         </div>
 
         <!-- CAPTION & FONT -->
-        <div class="control-group">
-          <label class="control-label" for="captionInput" data-i18n="label_caption">Teks Caption (Opsional)</label>
-          <input id="captionInput" class="text-input" type="text" maxlength="34" placeholder="Tulis catatan singkat..." data-i18n-placeholder="ph_caption" />
-          <div class="font-row" id="fontSelector">
-            <button type="button" class="font-btn active" data-font="'Plus Jakarta Sans', sans-serif">Modern</button>
-            <button type="button" class="font-btn" data-font="'Instrument Serif', serif" style="font-family:'Instrument Serif', serif; font-size:15px;">Editorial</button>
-            <button type="button" class="font-btn" data-font="'Caveat', cursive" style="font-family:'Caveat', cursive; font-size:16px;">Handwritten</button>
-            <button type="button" class="font-btn" data-font="'Space Mono', monospace" style="font-family:'Space Mono', monospace; font-size:11px;">Typewriter</button>
-          </div>
-        </div>
+             <!-- CAPTION & FONT -->
+      <div class="control-group">
+       <label class="control-label" for="captionInput" data-i18n="label_caption">Teks Caption (Opsional)</label>
+       <input id="captionInput" class="text-input" type="text" maxlength="34" placeholder="Tulis catatan singkat..." data-i18n-placeholder="ph_caption" />
+       <div class="font-row" id="fontSelector">
+         <button type="button" class="font-btn active" data-font="'Plus Jakarta Sans', sans-serif">Modern</button>
+         <button type="button" class="font-btn" data-font="'Instrument Serif', serif" style="font-family:'Instrument Serif', serif; font-size:15px;">Editorial</button>
+         <button type="button" class="font-btn" data-font="'Caveat', cursive" style="font-family:'Caveat', cursive; font-size:16px;">Handwritten</button>
+         <button type="button" class="font-btn" data-font="'Space Mono', monospace" style="font-family:'Space Mono', monospace; font-size:11px;">Typewriter</button>
+       </div>
+     </div>
 
         <div class="export-actions">
           <button id="downloadPngBtn" class="btn-primary" type="button">

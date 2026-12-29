@@ -3,6 +3,7 @@ const state = {
   theme: "dark",
   mode: "camera",
   layout: "strip4",
+  ratio: "4:3",
   timer: 3,
   flash: true,
   facingMode: "user",
@@ -13,7 +14,7 @@ const state = {
   framePattern: "solid",
   caption: "",
   captionFont: "'Plus Jakarta Sans', sans-serif",
-  photos: new Array(4).fill(null),
+  photos: [null, null, null, null],
   isCapturing: false,
   stream: null,
   activeRetakeIndex: null
@@ -29,6 +30,7 @@ const i18n = {
     upload_sub: "Bisa pilih beberapa foto sekaligus sesuai jumlah slot layout",
     choose_files: "Pilih File Foto",
     label_layout: "Layout",
+    label_ratio: "Rasio Foto",
     label_timer: "Timer",
     label_filter: "Filter Kamera",
     btn_reset: "Reset Sesi",
@@ -53,6 +55,7 @@ const i18n = {
     upload_sub: "Select multiple photos at once to fill the layout slots",
     choose_files: "Choose Photos",
     label_layout: "Layout",
+    label_ratio: "Photo Ratio",
     label_timer: "Timer",
     label_filter: "Camera Filter",
     btn_reset: "Reset Session",
@@ -149,10 +152,37 @@ async function startCamera() {
   }
 }
 
-function triggerFlash() {
-  if (!state.flash) return;
-  screenFlash.classList.add("active");
-  setTimeout(() => screenFlash.classList.remove("active"), 140);
+async function setHardwareTorch(on) {
+  try {
+    if (!state.stream) return false;
+    const track = state.stream.getVideoTracks()[0];
+    if (!track) return false;
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch) {
+      await track.applyConstraints({ advanced: [{ torch: on }] });
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+async function triggerFlashSequence(captureCallback) {
+  if (!state.flash) {
+    return await captureCallback();
+  }
+  const usedHardwareTorch = await setHardwareTorch(true);
+  if (usedHardwareTorch) {
+    await new Promise((r) => setTimeout(r, 260));
+    const result = await captureCallback();
+    await setHardwareTorch(false);
+    return result;
+  } else {
+    screenFlash.classList.add("active");
+    await new Promise((r) => setTimeout(r, 120));
+    const result = await captureCallback();
+    setTimeout(() => screenFlash.classList.remove("active"), 100);
+    return result;
+  }
 }
 
 function captureVideoFrame() {
@@ -163,7 +193,6 @@ function captureVideoFrame() {
   temp.height = vh;
   const tctx = temp.getContext("2d");
 
-  tctx.filter = state.filter;
   if (state.facingMode === "user") {
     tctx.translate(vw, 0);
     tctx.scale(-1, 1);
@@ -204,7 +233,7 @@ async function handleShutterSession() {
   state.isCapturing = true;
   shutterBtn.disabled = true;
 
-  const targetIndices = new Array();
+  const targetIndices = [];
   if (state.activeRetakeIndex !== null) {
     targetIndices.push(state.activeRetakeIndex);
   } else {
@@ -219,9 +248,10 @@ async function handleShutterSession() {
 
   for (const idx of targetIndices) {
     await runCountdown(state.timer);
-    triggerFlash();
-    playModernShutter();
-    const img = await captureVideoFrame();
+    const img = await triggerFlashSequence(async () => {
+      playModernShutter();
+      return await captureVideoFrame();
+    });
     state.photos[idx] = img;
     updateSlotUI();
     renderComposite();
@@ -249,7 +279,7 @@ function loadImageFile(file) {
 }
 
 document.getElementById("galleryInput").addEventListener("change", async (e) => {
-  const files = e.target.files ? Array.from(e.target.files) : new Array();
+  const files = e.target.files ? Array.from(e.target.files) : [];
   if (!files.length) return;
   const max = getSlotCount();
   for (let i = 0; i < Math.min(files.length, max); i++) {
@@ -261,8 +291,8 @@ document.getElementById("galleryInput").addEventListener("change", async (e) => 
 });
 
 singleSlotInput.addEventListener("change", async (e) => {
-  const files = e.target.files ? Array.from(e.target.files) : new Array();
-  const file = files.length ? files.at(0) : null;
+  const files = e.target.files ? Array.from(e.target.files) : [];
+  const file = files.length ? files[0] : null;
   if (file && state.activeRetakeIndex !== null) {
     state.photos[state.activeRetakeIndex] = await loadImageFile(file);
     state.activeRetakeIndex = null;
@@ -287,7 +317,7 @@ function updateSlotUI() {
     if (img) {
       const thumb = document.createElement("img");
       thumb.src = img.src;
-      thumb.style.filter = state.mode === "upload" ? state.filter : "none";
+      thumb.style.filter = state.filter;
       div.appendChild(thumb);
       const badge = document.createElement("span");
       badge.className = "slot-badge mono";
@@ -386,15 +416,23 @@ function drawCoverImage(targetCtx, img, x, y, w, h, applyFilter) {
   targetCtx.restore();
 }
 
+function getPhotoDimensions() {
+  if (state.ratio === "9:16") return { w: 405, h: 720 };
+  if (state.ratio === "3:4") return { w: 450, h: 600 };
+  if (state.ratio === "1:1") return { w: 480, h: 480 };
+  return { w: 520, h: 390 };
+}
+
 function renderComposite() {
   const pad = 36;
   const gap = 22;
   const footerH = 128;
-  const photoW = 520;
-  const photoH = 390;
+  const dim = getPhotoDimensions();
+  const photoW = dim.w;
+  const photoH = dim.h;
 
   let cw, ch;
-  const boxes = new Array();
+  const boxes = [];
 
   if (state.layout === "strip4" || state.layout === "strip3") {
     const rows = state.layout === "strip4" ? 4 : 3;
@@ -417,9 +455,9 @@ function renderComposite() {
       }
     }
   } else {
-    cw = photoW * 1.4 + pad * 2;
-    ch = photoH * 1.4 + pad + footerH;
-    boxes.push({ x: pad, y: pad, w: photoW * 1.4, h: photoH * 1.4 });
+    cw = Math.round(photoW * 1.35) + pad * 2;
+    ch = Math.round(photoH * 1.35) + pad + footerH;
+    boxes.push({ x: pad, y: pad, w: Math.round(photoW * 1.35), h: Math.round(photoH * 1.35) });
   }
 
   canvas.width = cw;
@@ -432,7 +470,7 @@ function renderComposite() {
   boxes.forEach((box, idx) => {
     const img = state.photos[idx];
     if (img) {
-      drawCoverImage(ctx, img, box.x, box.y, box.w, box.h, state.mode === "upload");
+      drawCoverImage(ctx, img, box.x, box.y, box.w, box.h, true);
     } else {
       ctx.fillStyle = state.frameBg === "#141416" || state.frameBg === "#1E293B" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)";
       ctx.fillRect(box.x, box.y, box.w, box.h);
@@ -543,6 +581,17 @@ document.getElementById("layoutGroup").addEventListener("click", (e) => {
   initSlots();
 });
 
+document.getElementById("ratioGroup").addEventListener("click", (e) => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  document.querySelectorAll("#ratioGroup .seg-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  state.ratio = btn.dataset.ratio;
+  const wrapper = document.querySelector(".video-wrapper");
+  if (wrapper) wrapper.style.aspectRatio = state.ratio.replace(":", " / ");
+  renderComposite();
+});
+
 document.getElementById("timerGroup").addEventListener("click", (e) => {
   const btn = e.target.closest(".seg-btn");
   if (!btn) return;
@@ -560,10 +609,8 @@ document.getElementById("filterStrip").addEventListener("click", (e) => {
   state.filterName = btn.textContent.toUpperCase();
   video.style.filter = state.filter;
   document.getElementById("filterLabelHud").textContent = `FILTER: ${state.filterName}`;
-  if (state.mode === "upload") {
-    updateSlotUI();
-    renderComposite();
-  }
+  updateSlotUI();
+  renderComposite();
 });
 
 shutterBtn.addEventListener("click", handleShutterSession);
