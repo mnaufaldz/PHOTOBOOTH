@@ -3,7 +3,7 @@
 
   const fontLink = document.createElement("link");
   fontLink.rel = "stylesheet";
-  fontLink.href = p + "googleapis.com";
+  fontLink.href = p + "fonts." + "https://googleapis.com";
   document.head.appendChild(fontLink);
 
   if (typeof Peer === "undefined") {
@@ -16,12 +16,13 @@
 const state = {
   lang: "id",
   theme: "dark",
-  mode: "camera", // 'camera' | 'ldr' | 'upload'
-  shootMode: "auto", // 'auto' | 'manual'
+  mode: "camera",
+  shootMode: "auto",
   layout: "strip4",
   ratio: "4:3",
   timer: 3,
   flash: true,
+  showDate: true,
   facingMode: "user",
   filter: "none",
   filterName: "NORMAL",
@@ -34,10 +35,10 @@ const state = {
   isCapturing: false,
   stream: null,
   activeRetakeIndex: null,
-  // LDR WebRTC State
   peer: null,
-  conn: null,
-  mediaCall: null,
+  conns: {},
+  calls: {},
+  remoteStreams: {},
   roomCode: "",
   isHost: false
 };
@@ -49,11 +50,11 @@ const i18n = {
     mode_camera: "Kamera",
     mode_ldr: "LDR Live",
     mode_upload: "Galeri",
-    ldr_create: "Buat Room LDR",
+    ldr_create: "Buat Room (Max 4)",
     ldr_ph: "Kode 4 digit",
     ldr_join: "Gabung",
-    ldr_waiting: "Menunggu pasangan...",
-    ldr_connected: "Pasangan terhubung!",
+    ldr_waiting: "1/4 di room...",
+    ldr_full: "Room sudah penuh (maksimal 4 orang).",
     ldr_copy: "Salin Link",
     ldr_copied: "Tersalin!",
     ldr_leave: "Keluar",
@@ -78,7 +79,9 @@ const i18n = {
     label_frame: "Warna Kertas Bingkai",
     label_pattern: "Template Bingkai & Event",
     pat_solid: "Polos",
-    label_caption: "Teks Caption (Opsional)",
+    label_caption: "Teks Caption / Acara",
+    date_on: "TANGGAL: ON",
+    date_off: "TANGGAL: OFF",
     ph_caption: "Tulis catatan singkat...",
     dl_png: "Unduh PNG",
     dl_jpg: "Unduh JPG"
@@ -89,11 +92,11 @@ const i18n = {
     mode_camera: "Camera",
     mode_ldr: "LDR Live",
     mode_upload: "Gallery",
-    ldr_create: "Create LDR Room",
+    ldr_create: "Create Room (Max 4)",
     ldr_ph: "4-digit code",
     ldr_join: "Join",
-    ldr_waiting: "Waiting for partner...",
-    ldr_connected: "Partner connected!",
+    ldr_waiting: "1/4 in room...",
+    ldr_full: "Room is full (maximum 4 people).",
     ldr_copy: "Copy Link",
     ldr_copied: "Copied!",
     ldr_leave: "Leave",
@@ -118,7 +121,9 @@ const i18n = {
     label_frame: "Frame Paper Color",
     label_pattern: "Frame & Event Templates",
     pat_solid: "Solid",
-    label_caption: "Caption Text (Optional)",
+    label_caption: "Caption / Event Text",
+    date_on: "DATE: ON",
+    date_off: "DATE: OFF",
     ph_caption: "Write a short note...",
     dl_png: "Download PNG",
     dl_jpg: "Download JPG"
@@ -126,8 +131,11 @@ const i18n = {
 };
 
 const video = document.getElementById("videoPreview");
-const remoteVideo = document.getElementById("remoteVideoPreview");
-const ldrDivider = document.getElementById("ldrDivider");
+const remoteEls = [
+  document.getElementById("remoteVideo1"),
+  document.getElementById("remoteVideo2"),
+  document.getElementById("remoteVideo3")
+];
 const videoWrapper = document.getElementById("videoWrapper");
 const canvas = document.getElementById("outputCanvas");
 const ctx = canvas.getContext("2d");
@@ -222,7 +230,7 @@ async function startCamera() {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: state.facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+      video: { facingMode: state.facingMode, width: { ideal: 960 }, height: { ideal: 720 } },
       audio: false
     });
     state.stream = stream;
@@ -232,11 +240,13 @@ async function startCamera() {
     recDot.classList.add("live");
     recStatus.textContent = "LIVE";
 
-    if (state.mediaCall && state.mediaCall.peerConnection) {
-      const videoTrack = stream.getVideoTracks()[0];
-      const sender = state.mediaCall.peerConnection.getSenders().find((s) => s.track && s.track.kind === "video");
-      if (sender && videoTrack) sender.replaceTrack(videoTrack);
-    }
+    Object.values(state.calls).forEach((call) => {
+      if (call && call.peerConnection) {
+        const videoTrack = stream.getVideoTracks()[0];
+        const sender = call.peerConnection.getSenders().find((s) => s.track && s.track.kind === "video");
+        if (sender && videoTrack) sender.replaceTrack(videoTrack);
+      }
+    });
   } catch (err) {
     fallback.classList.remove("hidden");
     recDot.classList.remove("live");
@@ -277,7 +287,7 @@ async function triggerFlashSequence(captureCallback) {
   }
 }
 
-function drawHalfVideo(targetCtx, vidEl, destX, destY, destW, destH, isMirrored) {
+function drawCroppedVideo(targetCtx, vidEl, destX, destY, destW, destH, isMirrored) {
   const vw = vidEl.videoWidth || 640;
   const vh = vidEl.videoHeight || 480;
   const srcRatio = vw / vh;
@@ -309,30 +319,41 @@ function drawHalfVideo(targetCtx, vidEl, destX, destY, destW, destH, isMirrored)
 
 function captureVideoFrame() {
   const temp = document.createElement("canvas");
-  const vw = video.videoWidth || 1280;
-  const vh = video.videoHeight || 960;
+  const vw = video.videoWidth || 960;
+  const vh = video.videoHeight || 720;
   temp.width = vw;
   temp.height = vh;
   const tctx = temp.getContext("2d");
 
-  const isLdrSplit = state.mode === "ldr" && remoteVideo.srcObject;
+  const activeRemotes = remoteEls.filter((el) => !el.classList.contains("hidden") && el.srcObject);
+  const participants = [
+    { el: video, mirrored: state.facingMode === "user" },
+    ...activeRemotes.map((el) => ({ el, mirrored: true }))
+  ];
 
-  if (isLdrSplit) {
-    const halfW = vw / 2;
-    drawHalfVideo(tctx, video, 0, 0, halfW, vh, state.facingMode === "user");
-    drawHalfVideo(tctx, remoteVideo, halfW, 0, halfW, vh, true);
+  const total = participants.length;
+  if (total === 1) {
+    drawCroppedVideo(tctx, participants[0].el, 0, 0, vw, vh, participants[0].mirrored);
+  } else if (total === 2) {
+    const hw = vw / 2;
+    drawCroppedVideo(tctx, participants[0].el, 0, 0, hw, vh, participants[0].mirrored);
+    drawCroppedVideo(tctx, participants[1].el, hw, 0, hw, vh, participants[1].mirrored);
+  } else if (total === 3) {
+    const tw = vw / 3;
+    drawCroppedVideo(tctx, participants[0].el, 0, 0, tw, vh, participants[0].mirrored);
+    drawCroppedVideo(tctx, participants[1].el, tw, 0, tw, vh, participants[1].mirrored);
+    drawCroppedVideo(tctx, participants[2].el, tw * 2, 0, tw, vh, participants[2].mirrored);
   } else {
-    if (state.facingMode === "user") {
-      tctx.translate(vw, 0);
-      tctx.scale(-1, 1);
-    }
-    tctx.drawImage(video, 0, 0, vw, vh);
+    const hw = vw / 2;
+    const hh = vh / 2;
+    drawCroppedVideo(tctx, participants[0].el, 0, 0, hw, hh, participants[0].mirrored);
+    drawCroppedVideo(tctx, participants[1].el, hw, 0, hw, hh, participants[1].mirrored);
+    drawCroppedVideo(tctx, participants[2].el, 0, hh, hw, hh, participants[2].mirrored);
+    drawCroppedVideo(tctx, participants[3].el, hw, hh, hw, hh, participants[3].mirrored);
   }
 
   const dataUrl = temp.toDataURL("image/png");
-  if (state.conn && state.conn.open) {
-    state.conn.send({ type: "sync-photo", index: state.currentSyncIndex, dataUrl });
-  }
+  broadcastLdr({ type: "sync-photo", index: state.currentSyncIndex, dataUrl });
 
   const img = new Image();
   img.src = dataUrl;
@@ -386,9 +407,7 @@ async function handleShutterSession() {
 
   for (const idx of targetIndices) {
     state.currentSyncIndex = idx;
-    if (state.conn && state.conn.open) {
-      state.conn.send({ type: "start-countdown", seconds: state.timer });
-    }
+    broadcastLdr({ type: "start-countdown", seconds: state.timer });
     await runCountdown(state.timer);
     const img = await triggerFlashSequence(async () => {
       playModernShutter();
@@ -412,44 +431,83 @@ async function handleShutterSession() {
   }
 }
 
-// LDR LIVE WEBRTC (PEERJS)
+// LDR LIVE MULTI-PEER (UP TO 4 DEVICES)
+function broadcastLdr(payload) {
+  Object.values(state.conns).forEach((conn) => {
+    if (conn && conn.open) conn.send(payload);
+  });
+}
+
+function refreshLdrVideoLayout() {
+  const streams = Object.values(state.remoteStreams);
+  remoteEls.forEach((el, i) => {
+    if (streams[i]) {
+      el.srcObject = streams[i];
+      el.classList.remove("hidden");
+    } else {
+      el.srcObject = null;
+      el.classList.add("hidden");
+    }
+  });
+
+  const totalCount = 1 + Math.min(streams.length, 3);
+  videoWrapper.classList.remove("ldr-count-2", "ldr-count-3", "ldr-count-4");
+  if (totalCount >= 2) {
+    videoWrapper.classList.add(`ldr-count-${totalCount}`);
+  }
+
+  const statusEl = document.getElementById("ldrConnStatus");
+  if (statusEl) {
+    statusEl.textContent = `${totalCount}/4 ${state.lang === "id" ? "terhubung" : "connected"}`;
+  }
+}
+
 function cleanupLdr() {
-  if (state.mediaCall) {
-    state.mediaCall.close();
-    state.mediaCall = null;
-  }
-  if (state.conn) {
-    state.conn.close();
-    state.conn = null;
-  }
+  Object.values(state.calls).forEach((c) => c && c.close());
+  Object.values(state.conns).forEach((c) => c && c.close());
   if (state.peer) {
     state.peer.destroy();
     state.peer = null;
   }
-  remoteVideo.srcObject = null;
-  remoteVideo.classList.add("hidden");
-  ldrDivider.classList.add("hidden");
-  videoWrapper.classList.remove("ldr-split");
+  state.conns = {};
+  state.calls = {};
+  state.remoteStreams = {};
+  refreshLdrVideoLayout();
   document.getElementById("ldrSetupView").classList.remove("hidden");
   document.getElementById("ldrActiveView").classList.add("hidden");
 }
 
-function attachRemoteStream(remoteStream) {
-  remoteVideo.srcObject = remoteStream;
-  remoteVideo.classList.remove("hidden");
-  remoteVideo.style.transform = "scaleX(-1)";
-  ldrDivider.classList.remove("hidden");
-  videoWrapper.classList.add("ldr-split");
-  document.getElementById("ldrConnStatus").textContent = i18n[state.lang].ldr_connected;
+function registerCall(call) {
+  state.calls[call.peer] = call;
+  call.on("stream", (remoteStream) => {
+    state.remoteStreams[call.peer] = remoteStream;
+    refreshLdrVideoLayout();
+  });
+  call.on("close", () => {
+    delete state.remoteStreams[call.peer];
+    delete state.calls[call.peer];
+    refreshLdrVideoLayout();
+  });
 }
 
-function setupDataConnection(conn) {
-  state.conn = conn;
+function registerConnection(conn) {
+  if (state.isHost && Object.keys(state.conns).length >= 3) {
+    conn.on("open", () => {
+      conn.send({ type: "room-full" });
+      setTimeout(() => conn.close(), 300);
+    });
+    return;
+  }
+
+  state.conns[conn.peer] = conn;
+
   conn.on("open", () => {
-    document.getElementById("ldrConnStatus").textContent = i18n[state.lang].ldr_connected;
+    refreshLdrVideoLayout();
     if (state.isHost) {
+      const existingIds = Object.keys(state.conns).filter((id) => id !== conn.peer);
       conn.send({
-        type: "sync-config",
+        type: "welcome-host",
+        peers: existingIds,
         layout: state.layout,
         ratio: state.ratio,
         frameBg: state.frameBg,
@@ -461,7 +519,27 @@ function setupDataConnection(conn) {
 
   conn.on("data", (data) => {
     if (!data || !data.type) return;
-    if (data.type === "start-countdown") {
+    if (data.type === "room-full") {
+      alert(i18n[state.lang].ldr_full);
+      cleanupLdr();
+    } else if (data.type === "welcome-host") {
+      state.layout = data.layout;
+      state.ratio = data.ratio;
+      state.frameBg = data.frameBg;
+      state.frameFg = data.frameFg;
+      state.framePattern = data.framePattern;
+      initSlots();
+      (data.peers || []).forEach((otherPeerId) => {
+        if (!state.conns[otherPeerId] && state.peer) {
+          const peerConn = state.peer.connect(otherPeerId);
+          registerConnection(peerConn);
+          if (state.stream) {
+            const peerCall = state.peer.call(otherPeerId, state.stream);
+            registerCall(peerCall);
+          }
+        }
+      });
+    } else if (data.type === "start-countdown") {
       runCountdown(data.seconds).then(() => {
         if (state.flash) {
           screenFlash.classList.add("active");
@@ -480,22 +558,13 @@ function setupDataConnection(conn) {
         }
       };
       img.src = data.dataUrl;
-    } else if (data.type === "sync-config") {
-      state.layout = data.layout;
-      state.ratio = data.ratio;
-      state.frameBg = data.frameBg;
-      state.frameFg = data.frameFg;
-      state.framePattern = data.framePattern;
-      initSlots();
     }
   });
 
   conn.on("close", () => {
-    remoteVideo.srcObject = null;
-    remoteVideo.classList.add("hidden");
-    ldrDivider.classList.add("hidden");
-    videoWrapper.classList.remove("ldr-split");
-    document.getElementById("ldrConnStatus").textContent = i18n[state.lang].ldr_waiting;
+    delete state.conns[conn.peer];
+    delete state.remoteStreams[conn.peer];
+    refreshLdrVideoLayout();
   });
 }
 
@@ -516,15 +585,13 @@ function createLdrRoom() {
     document.getElementById("roomCodeDisplay").textContent = code;
     document.getElementById("ldrSetupView").classList.add("hidden");
     document.getElementById("ldrActiveView").classList.remove("hidden");
-    document.getElementById("ldrConnStatus").textContent = i18n[state.lang].ldr_waiting;
+    refreshLdrVideoLayout();
   });
 
-  peer.on("connection", (conn) => setupDataConnection(conn));
-
+  peer.on("connection", (conn) => registerConnection(conn));
   peer.on("call", (call) => {
-    state.mediaCall = call;
     call.answer(state.stream);
-    call.on("stream", (remoteStream) => attachRemoteStream(remoteStream));
+    registerCall(call);
   });
 }
 
@@ -543,14 +610,20 @@ function joinLdrRoom(rawCode) {
     document.getElementById("ldrSetupView").classList.add("hidden");
     document.getElementById("ldrActiveView").classList.remove("hidden");
 
-    const conn = peer.connect("naufaldz-pb-" + code);
-    setupDataConnection(conn);
+    const hostId = "naufaldz-pb-" + code;
+    const conn = peer.connect(hostId);
+    registerConnection(conn);
 
     if (state.stream) {
-      const call = peer.call("naufaldz-pb-" + code, state.stream);
-      state.mediaCall = call;
-      call.on("stream", (remoteStream) => attachRemoteStream(remoteStream));
+      const call = peer.call(hostId, state.stream);
+      registerCall(call);
     }
+  });
+
+  peer.on("connection", (conn) => registerConnection(conn));
+  peer.on("call", (call) => {
+    call.answer(state.stream);
+    registerCall(call);
   });
 }
 
@@ -768,7 +841,6 @@ function drawFramePattern(targetCtx, cw, ch, boxes) {
     targetCtx.strokeStyle = inkBold;
     targetCtx.lineWidth = 2;
     const len = 24;
-    // 4 Corner Brackets
     targetCtx.beginPath();
     targetCtx.moveTo(16, 16 + len); targetCtx.lineTo(16, 16); targetCtx.lineTo(16 + len, 16);
     targetCtx.moveTo(cw - 16 - len, 16); targetCtx.lineTo(cw - 16, 16); targetCtx.lineTo(cw - 16, 16 + len);
@@ -897,9 +969,10 @@ function renderComposite() {
     year: "numeric"
   }).toUpperCase();
 
+  const footerText = state.showDate ? `${dateStr}  •  NAUFALDZ PHOTOBOOTH` : "NAUFALDZ PHOTOBOOTH";
   ctx.globalAlpha = 0.72;
   ctx.font = "500 14px 'JetBrains Mono', monospace";
-  ctx.fillText(`${dateStr}  •  NAUFALDZ PHOTOBOOTH`, centerX, trimmedCaption ? footerStart + 86 : footerStart + 66);
+  ctx.fillText(footerText, centerX, trimmedCaption ? footerStart + 86 : footerStart + 66);
   ctx.globalAlpha = 1;
 }
 
@@ -950,6 +1023,10 @@ function updateLangTexts() {
     const key = el.getAttribute("data-i18n-placeholder");
     if (dict[key]) el.placeholder = dict[key];
   });
+  const toggleDateBtn = document.getElementById("toggleDateBtn");
+  if (toggleDateBtn) {
+    toggleDateBtn.textContent = state.showDate ? dict.date_on : dict.date_off;
+  }
   updateShutterHintText();
 }
 
@@ -1060,7 +1137,7 @@ document.getElementById("filterStrip").addEventListener("click", (e) => {
   state.filter = btn.dataset.filter;
   state.filterName = btn.textContent.toUpperCase();
   video.style.filter = state.filter;
-  remoteVideo.style.filter = state.filter;
+  remoteEls.forEach((el) => (el.style.filter = state.filter));
   document.getElementById("filterLabelHud").textContent = `FILTER: ${state.filterName}`;
   updateSlotUI();
   renderComposite();
@@ -1092,6 +1169,12 @@ document.getElementById("patternGroup").addEventListener("click", (e) => {
   document.querySelectorAll("#patternGroup .filter-chip").forEach((b) => b.classList.remove("active"));
   btn.classList.add("active");
   state.framePattern = btn.dataset.pattern;
+  renderComposite();
+});
+
+document.getElementById("toggleDateBtn").addEventListener("click", () => {
+  state.showDate = !state.showDate;
+  updateLangTexts();
   renderComposite();
 });
 
