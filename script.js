@@ -447,6 +447,7 @@ function refreshLdrVideoLayout() {
     } else {
       el.srcObject = null;
       el.classList.add("hidden");
+      el.play().catch(() => {});
     }
   });
 
