@@ -8,7 +8,7 @@
 
   if (typeof Peer === "undefined") {
     const peerScript = document.createElement("script");
-    peerScript.src = p + "cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js";
+     peerScript.src = p + "cdn." + "jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js";
     document.head.appendChild(peerScript);
   }
 })();

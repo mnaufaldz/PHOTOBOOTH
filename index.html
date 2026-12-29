@@ -85,9 +85,10 @@
         </div>
 
         <div class="video-wrapper" id="videoWrapper">
-          <video id="videoPreview" autoplay playsinline muted></video>
-          <video id="remoteVideoPreview" class="hidden" autoplay playsinline></video>
-          <div id="ldrDivider" class="ldr-divider hidden" aria-hidden="true"></div>
+           <video id="videoPreview" autoplay playsinline muted></video>
+           <video id="remoteVideo1" class="remote-vid hidden" autoplay playsinline></video>
+           <video id="remoteVideo2" class="remote-vid hidden" autoplay playsinline></video>
+           <video id="remoteVideo3" class="remote-vid hidden" autoplay playsinline></video>
 
           <div id="cameraFallback" class="camera-fallback hidden">
             <p data-i18n="cam_denied">Akses kamera tidak aktif atau ditolak. Izinkan kamera di browser atau gunakan mode Galeri.</p>
@@ -221,9 +222,10 @@
 
         <div class="control-group">
           <div class="pattern-label-row">
-            <label class="control-label" data-i18n="label_pattern">Template Bingkai & Event</label>
-            <span id="seasonalBadge" class="seasonal-tag mono">SEASONAL: NEW YEAR 2027</span>
-          </div>
+           <label class="control-label" for="captionInput" data-i18n="label_caption">Teks Caption / Acara</label>
+            <button id="toggleDateBtn" class="hud-pill mono" type="button" data-i18n="date_on">TANGGAL: ON</button>
+        </div>
+
           <div class="pattern-strip" id="patternGroup">
             <button type="button" class="filter-chip active" data-pattern="newyear">New Year 2027</button>
             <button type="button" class="filter-chip" data-pattern="christmas">Christmas</button>
