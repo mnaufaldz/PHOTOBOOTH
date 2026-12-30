@@ -25,6 +25,7 @@ const state = {
   showDate: true,
   facingMode: "user",
   filter: "none",
+  filterFx: "none",
   filterName: "NORMAL",
   frameBg: "#FFFFFF",
   frameFg: "#18181B",
@@ -41,7 +42,6 @@ const state = {
   remoteStreams: {},
   roomCode: "",
   isHost: false,
-  arEffect: "none"
 };
 
 const i18n = {
@@ -926,6 +926,62 @@ function drawFramePattern(targetCtx, cw, ch, boxes) {
   targetCtx.restore();
 }
 
+function applyDazzOptics(targetCtx, x, y, w, h) {
+  const fx = state.filterFx;
+  if (!fx || fx === "none") return;
+
+  targetCtx.save();
+  targetCtx.beginPath();
+  targetCtx.rect(x, y, w, h);
+  targetCtx.clip();
+
+  if (fx === "leak_warm" || fx === "leak_red") {
+    const grad = targetCtx.createLinearGradient(x, y, x + w * 0.65, y + h);
+    grad.addColorStop(0, fx === "leak_red" ? "rgba(239, 68, 68, 0.34)" : "rgba(251, 146, 60, 0.32)");
+    grad.addColorStop(0.45, "rgba(253, 186, 116, 0.12)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    targetCtx.globalCompositeOperation = "screen";
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(x, y, w, h);
+  } else if (fx === "leak_cyan" || fx === "ccd_blue") {
+    const grad = targetCtx.createLinearGradient(x + w, y, x + w * 0.3, y + h);
+    grad.addColorStop(0, "rgba(56, 189, 248, 0.28)");
+    grad.addColorStop(0.5, "rgba(129, 140, 248, 0.1)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    targetCtx.globalCompositeOperation = "screen";
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(x, y, w, h);
+  } else if (fx === "dream_glow") {
+    const grad = targetCtx.createRadialGradient(x + w / 2, y + h / 2, w * 0.1, x + w / 2, y + h / 2, w * 0.75);
+    grad.addColorStop(0, "rgba(255, 245, 238, 0.18)");
+    grad.addColorStop(1, "rgba(255, 228, 230, 0.06)");
+    targetCtx.globalCompositeOperation = "screen";
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(x, y, w, h);
+  }
+
+  if (fx === "vignette" || fx === "ccd_blue" || fx === "leak_warm") {
+    const vig = targetCtx.createRadialGradient(x + w / 2, y + h / 2, w * 0.3, x + w / 2, y + h / 2, w * 0.8);
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(0, 0, 0, 0.36)");
+    targetCtx.globalCompositeOperation = "multiply";
+    targetCtx.fillStyle = vig;
+    targetCtx.fillRect(x, y, w, h);
+  }
+
+  if (fx === "grain_soft" || fx === "grain_bw" || fx === "leak_warm" || fx === "leak_red") {
+    targetCtx.globalCompositeOperation = "overlay";
+    targetCtx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    for (let i = 0; i < 420; i++) {
+      const gx = x + Math.random() * w;
+      const gy = y + Math.random() * h;
+      targetCtx.fillRect(gx, gy, 1.5, 1.5);
+    }
+  }
+
+  targetCtx.restore();
+}
+
 function drawCoverImage(targetCtx, img, x, y, w, h, applyFilter) {
   targetCtx.save();
   targetCtx.beginPath();
@@ -1206,6 +1262,7 @@ document.getElementById("filterStrip").addEventListener("click", (e) => {
   document.querySelectorAll(".filter-chip").forEach((b) => b.classList.remove("active"));
   btn.classList.add("active");
   state.filter = btn.dataset.filter;
+  state.filterFx = btn.dataset.fx || "none"
   state.filterName = btn.textContent.toUpperCase();
   video.style.filter = state.filter;
   remoteEls.forEach((el) => (el.style.filter = state.filter));
@@ -1290,300 +1347,3 @@ document.getElementById("shareBtn").addEventListener("click", () => {
   }, "image/png");
 });
 
-// AR VIRTUAL MAKEUP & FACE EFFECTS (MEDIAPIPE TASKS-VISION)
-let faceLandmarker = null;
-let arLoopRunning = false;
-
-async function initFaceLandmarker() {
-  if (faceLandmarker) return;
-  const hud = document.getElementById("filterLabelHud");
-  const prevHud = hud ? hud.textContent : "";
-  if (hud) hud.textContent = "LOADING AR MODEL...";
-
-  try {
-    const proto = ["https", "://"].join("");
-    const hostJs = ["cdn", "jsdelivr", "net"].join(".");
-    const pkg = "/npm/@mediapipe/tasks-vision@0.10.14";
-    const cdn = proto + hostJs + pkg;
-
-    const visionMod = await import(cdn);
-    const fileset = await visionMod.FilesetResolver.forVisionTasks(cdn + "/wasm");
-
-    const hostModel = ["storage", "googleapis", "com"].join(".");
-    const pathModel = "/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-    const modelUrl = proto + hostModel + pathModel;
-
-    faceLandmarker = await visionMod.FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: {
-        modelAssetPath: modelUrl,
-        delegate: "GPU"
-      },
-      runningMode: "VIDEO",
-      numFaces: 2
-    });
-  } catch (e) {
-    console.error("AR Face error:", e);
-  } finally {
-    if (hud) hud.textContent = prevHud || `FILTER: ${state.filterName}`;
-  }
-}
-
-function drawPolygon(c, pts, indices, w, h, mirror) {
-  c.beginPath();
-  indices.forEach((idx, i) => {
-    const pt = pts[idx];
-    const x = mirror ? (1 - pt.x) * w : pt.x * w;
-    const y = pt.y * h;
-    if (i === 0) c.moveTo(x, y);
-    else c.lineTo(x, y);
-  });
-  c.closePath();
-}
-
-function renderArEffects(landmarks, c, w, h, mirror) {
-  const fx = state.arEffect;
-  if (fx === "none") return;
-
-  const OUTER_LIPS = new Array(61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185);
-  const INNER_LIPS = new Array(78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191);
-  const FACE_OVAL = new Array(10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109);
-  const LEFT_EYE_HOLE = new Array(33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7);
-  const RIGHT_EYE_HOLE = new Array(263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249);
-
-  const getPt = (idx) => ({
-    x: mirror ? (1 - landmarks[idx].x) * w : landmarks[idx].x * w,
-    y: landmarks[idx].y * h
-  });
-
-  const leftEye = getPt(33);
-  const rightEye = getPt(263);
-  const leftIris = getPt(468) || getPt(159);
-  const rightIris = getPt(473) || getPt(386);
-  const eyeDist = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
-  const angle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
-  const forehead = getPt(10);
-  const nose = getPt(1);
-  const upperLip = getPt(13);
-  const lowerLip = getPt(14);
-  const leftCheek = getPt(116);
-  const rightCheek = getPt(345);
-  const mouthOpen = Math.hypot(lowerLip.x - upperLip.x, lowerLip.y - upperLip.y) > eyeDist * 0.16;
-
-  // Penghalus kulit selektif (mata & bibir dilubangi agar tetap 100% tajam alami)
-  const applyNaturalSkin = (blurPx, smoothAlpha, lightColor) => {
-    c.save();
-    c.beginPath();
-    FACE_OVAL.forEach((idx, i) => {
-      const pt = getPt(idx);
-      if (i === 0) c.moveTo(pt.x, pt.y);
-      else c.lineTo(pt.x, pt.y);
-    });
-    c.closePath();
-
-    [LEFT_EYE_HOLE, RIGHT_EYE_HOLE, OUTER_LIPS].forEach((hole) => {
-      hole.forEach((idx, i) => {
-        const pt = getPt(idx);
-        if (i === 0) c.moveTo(pt.x, pt.y);
-        else c.lineTo(pt.x, pt.y);
-      });
-      c.closePath();
-    });
-    c.clip("evenodd");
-
-    c.filter = `blur(${blurPx}px) brightness(1.05) contrast(0.97)`;
-    c.globalAlpha = smoothAlpha;
-    if (mirror) {
-      c.translate(w, 0);
-      c.scale(-1, 1);
-      c.drawImage(video, 0, 0, w, h);
-    } else {
-      c.drawImage(video, 0, 0, w, h);
-    }
-    c.restore();
-
-    if (lightColor) {
-      c.save();
-      c.globalCompositeOperation = "soft-light";
-      c.fillStyle = lightColor;
-      drawPolygon(c, landmarks, FACE_OVAL, w, h, mirror);
-      c.fill();
-      c.restore();
-    }
-  };
-
-  // Rona tipis menyatu tanpa kesan dempul
-  const applySubtleTint = (lipColor, blushColor) => {
-    c.save();
-    c.globalCompositeOperation = "multiply";
-    if (lipColor) {
-      c.fillStyle = lipColor;
-      drawPolygon(c, landmarks, OUTER_LIPS, w, h, mirror);
-      drawPolygon(c, landmarks, INNER_LIPS, w, h, mirror);
-      c.fill("evenodd");
-    }
-    if (blushColor) {
-      [leftCheek, rightCheek].forEach((ck) => {
-        const grad = c.createRadialGradient(ck.x, ck.y, 2, ck.x, ck.y, eyeDist * 0.45);
-        grad.addColorStop(0, blushColor);
-        grad.addColorStop(1, "rgba(255,255,255,0)");
-        c.fillStyle = grad;
-        c.beginPath();
-        c.arc(ck.x, ck.y, eyeDist * 0.45, 0, Math.PI * 2);
-        c.fill();
-      });
-    }
-    c.restore();
-  };
-
-  if (fx === "glass_skin") {
-    applyNaturalSkin(5.5, 0.5, "rgba(255, 250, 246, 0.25)");
-    // Dewy highlight tipis di tulang pipi & ujung hidung
-    c.save();
-    c.globalCompositeOperation = "screen";
-    [leftCheek, rightCheek, nose].forEach((pt) => {
-      const g = c.createRadialGradient(pt.x, pt.y - 4, 1, pt.x, pt.y - 4, eyeDist * 0.24);
-      g.addColorStop(0, "rgba(255, 255, 255, 0.16)");
-      g.addColorStop(1, "rgba(255, 255, 255, 0)");
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(pt.x, pt.y - 4, eyeDist * 0.24, 0, Math.PI * 2);
-      c.fill();
-    });
-    c.restore();
-  } else if (fx === "ring_light") {
-    applyNaturalSkin(5, 0.48, "rgba(255, 246, 238, 0.36)");
-    c.save();
-    c.fillStyle = "rgba(255, 255, 255, 0.78)";
-    [leftIris, rightIris].forEach((ir) => {
-      c.beginPath();
-      c.arc(ir.x - 1.5, ir.y - 1.5, Math.max(1.5, eyeDist * 0.02), 0, Math.PI * 2);
-      c.fill();
-    });
-    c.restore();
-  } else if (fx === "sunkissed") {
-    applyNaturalSkin(4.5, 0.44, "rgba(255, 232, 210, 0.3)");
-    applySubtleTint("rgba(215, 115, 95, 0.16)", "rgba(235, 130, 95, 0.15)");
-  } else if (fx === "rosy_mlbb") {
-    applyNaturalSkin(4.5, 0.45, "rgba(255, 242, 244, 0.26)");
-    applySubtleTint("rgba(218, 98, 118, 0.19)", "rgba(236, 120, 140, 0.14)");
-  } else if (fx === "peach_mist") {
-    applyNaturalSkin(4.8, 0.46, "rgba(255, 236, 222, 0.32)");
-    applySubtleTint("rgba(232, 122, 104, 0.17)", "rgba(244, 145, 118, 0.15)");
-  } else if (fx === "prikitiw") {
-    if (!window.suleHeadImg) {
-      window.suleHeadImg = new Image();
-      window.suleHeadImg.src = "sule.jpg";
-    }
-    const sImg = window.suleHeadImg;
-    if (sImg.complete && sImg.naturalWidth > 0) {
-      const faceCenter = getPt(168);
-      const headW = eyeDist * 3.15;
-      const headH = headW * (sImg.naturalHeight / sImg.naturalWidth);
-
-      c.save();
-      c.translate(faceCenter.x, faceCenter.y + eyeDist * 0.25);
-      c.rotate(angle);
-      c.drawImage(sImg, -headW / 2, -headH * 0.44, headW, headH);
-      c.restore();
-    }
-
-    if (mouthOpen) {
-      c.save();
-      const bx = rightCheek.x + eyeDist * 0.65;
-      const by = rightCheek.y - eyeDist * 0.25;
-      c.fillStyle = "#facc15";
-      c.strokeStyle = "#18181b";
-      c.lineWidth = 3;
-      c.font = `800 ${Math.round(eyeDist * 0.36)}px 'Plus Jakarta Sans', sans-serif`;
-      c.textAlign = "center";
-      c.strokeText("PRIKITIW!", bx, by);
-      c.fillText("PRIKITIW!", bx, by);
-      c.restore();
-    }
-  } else if (fx === "ny2027") {
-    c.save();
-    c.translate((leftEye.x + rightEye.x) / 2, (leftEye.y + rightEye.y) / 2);
-    c.rotate(angle);
-    c.strokeStyle = "#fbbf24";
-    c.fillStyle = "rgba(251, 191, 36, 0.2)";
-    c.lineWidth = Math.max(3, eyeDist * 0.045);
-    const r = eyeDist * 0.34;
-    c.beginPath();
-    c.arc(-eyeDist * 0.5, 0, r, 0, Math.PI * 2);
-    c.arc(eyeDist * 0.5, 0, r, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-    c.fillStyle = "#fbbf24";
-    c.font = `800 ${Math.round(eyeDist * 0.36)}px 'JetBrains Mono', monospace`;
-    c.textAlign = "center";
-    c.fillText("20   27", 0, eyeDist * 0.12);
-    c.restore();
-  } else if (fx === "puppy") {
-    c.save();
-    c.translate(forehead.x, forehead.y - eyeDist * 0.25);
-    c.rotate(angle);
-    c.fillStyle = "#92400e";
-    c.beginPath();
-    c.ellipse(-eyeDist * 0.78, eyeDist * 0.15, eyeDist * 0.22, eyeDist * 0.45, 0.35, 0, Math.PI * 2);
-    c.ellipse(eyeDist * 0.78, eyeDist * 0.15, eyeDist * 0.22, eyeDist * 0.45, -0.35, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-
-    c.fillStyle = "#27272a";
-    c.beginPath();
-    c.ellipse(nose.x, nose.y, eyeDist * 0.14, eyeDist * 0.1, 0, 0, Math.PI * 2);
-    c.fill();
-
-    if (mouthOpen) {
-      c.fillStyle = "#fb7185";
-      c.beginPath();
-      c.ellipse(lowerLip.x, lowerLip.y + eyeDist * 0.16, eyeDist * 0.15, eyeDist * 0.22, 0, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-}
-
-function startArRenderLoop() {
-  if (arLoopRunning) return;
-  arLoopRunning = true;
-  const arCanvas = document.getElementById("arCanvas");
-  const arCtx = arCanvas ? arCanvas.getContext("2d") : null;
-
-  const tick = () => {
-    if (arCanvas && arCtx && video.videoWidth > 0) {
-      if (arCanvas.width !== video.videoWidth || arCanvas.height !== video.videoHeight) {
-        arCanvas.width = video.videoWidth;
-        arCanvas.height = video.videoHeight;
-      }
-      arCtx.clearRect(0, 0, arCanvas.width, arCanvas.height);
-
-      if (state.arEffect !== "none" && faceLandmarker && video.readyState >= 2) {
-        try {
-          const res = faceLandmarker.detectForVideo(video, performance.now());
-          if (res && res.faceLandmarks) {
-            res.faceLandmarks.forEach((lm) => {
-              renderArEffects(lm, arCtx, arCanvas.width, arCanvas.height, state.facingMode === "user");
-            });
-          }
-        } catch (e) {}
-      }
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
-const arStripEl = document.getElementById("arStrip");
-if (arStripEl) {
-  arStripEl.addEventListener("click", async (e) => {
-    const btn = e.target.closest(".filter-chip");
-    if (!btn) return;
-    document.querySelectorAll("#arStrip .filter-chip").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    state.arEffect = btn.dataset.ar;
-    if (state.arEffect !== "none") {
-      await initFaceLandmarker();
-      startArRenderLoop();
-    }
-  });
-}
