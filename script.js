@@ -1346,6 +1346,10 @@ function renderArEffects(landmarks, c, w, h, mirror) {
 
   const OUTER_LIPS = new Array(61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185);
   const INNER_LIPS = new Array(78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191);
+  const FACE_OVAL = new Array(10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109);
+  const LEFT_EYE_HOLE = new Array(33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7);
+  const RIGHT_EYE_HOLE = new Array(263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249);
+
   const getPt = (idx) => ({
     x: mirror ? (1 - landmarks[idx].x) * w : landmarks[idx].x * w,
     y: landmarks[idx].y * h
@@ -1353,92 +1357,189 @@ function renderArEffects(landmarks, c, w, h, mirror) {
 
   const leftEye = getPt(33);
   const rightEye = getPt(263);
+  const leftIris = getPt(468) || getPt(159);
+  const rightIris = getPt(473) || getPt(386);
   const eyeDist = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
   const angle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
   const forehead = getPt(10);
   const nose = getPt(1);
+  const upperLip = getPt(13);
+  const lowerLip = getPt(14);
   const leftCheek = getPt(116);
   const rightCheek = getPt(345);
+  const mouthOpen = Math.hypot(lowerLip.x - upperLip.x, lowerLip.y - upperLip.y) > eyeDist * 0.16;
 
-  const applyMakeup = (lipColor, blushColor) => {
+  // Penghalus kulit selektif (mata & bibir dilubangi agar tetap 100% tajam alami)
+  const applyNaturalSkin = (blurPx, smoothAlpha, lightColor) => {
+    c.save();
+    c.beginPath();
+    FACE_OVAL.forEach((idx, i) => {
+      const pt = getPt(idx);
+      if (i === 0) c.moveTo(pt.x, pt.y);
+      else c.lineTo(pt.x, pt.y);
+    });
+    c.closePath();
+
+    [LEFT_EYE_HOLE, RIGHT_EYE_HOLE, OUTER_LIPS].forEach((hole) => {
+      hole.forEach((idx, i) => {
+        const pt = getPt(idx);
+        if (i === 0) c.moveTo(pt.x, pt.y);
+        else c.lineTo(pt.x, pt.y);
+      });
+      c.closePath();
+    });
+    c.clip("evenodd");
+
+    c.filter = `blur(${blurPx}px) brightness(1.05) contrast(0.97)`;
+    c.globalAlpha = smoothAlpha;
+    if (mirror) {
+      c.translate(w, 0);
+      c.scale(-1, 1);
+      c.drawImage(video, 0, 0, w, h);
+    } else {
+      c.drawImage(video, 0, 0, w, h);
+    }
+    c.restore();
+
+    if (lightColor) {
+      c.save();
+      c.globalCompositeOperation = "soft-light";
+      c.fillStyle = lightColor;
+      drawPolygon(c, landmarks, FACE_OVAL, w, h, mirror);
+      c.fill();
+      c.restore();
+    }
+  };
+
+  // Rona tipis menyatu tanpa kesan dempul
+  const applySubtleTint = (lipColor, blushColor) => {
     c.save();
     c.globalCompositeOperation = "multiply";
-    c.fillStyle = lipColor;
-    drawPolygon(c, landmarks, OUTER_LIPS, w, h, mirror);
-    drawPolygon(c, landmarks, INNER_LIPS, w, h, mirror);
-    c.fill("evenodd");
-
-    [leftCheek, rightCheek].forEach((ck) => {
-      const grad = c.createRadialGradient(ck.x, ck.y, 2, ck.x, ck.y, eyeDist * 0.42);
-      grad.addColorStop(0, blushColor);
-      grad.addColorStop(1, "rgba(255,255,255,0)");
-      c.fillStyle = grad;
-      c.beginPath();
-      c.arc(ck.x, ck.y, eyeDist * 0.42, 0, Math.PI * 2);
-      c.fill();
-    });
+    if (lipColor) {
+      c.fillStyle = lipColor;
+      drawPolygon(c, landmarks, OUTER_LIPS, w, h, mirror);
+      drawPolygon(c, landmarks, INNER_LIPS, w, h, mirror);
+      c.fill("evenodd");
+    }
+    if (blushColor) {
+      [leftCheek, rightCheek].forEach((ck) => {
+        const grad = c.createRadialGradient(ck.x, ck.y, 2, ck.x, ck.y, eyeDist * 0.45);
+        grad.addColorStop(0, blushColor);
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        c.fillStyle = grad;
+        c.beginPath();
+        c.arc(ck.x, ck.y, eyeDist * 0.45, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
     c.restore();
   };
 
-  if (fx === "douyin") {
-    applyMakeup("rgba(236, 72, 153, 0.42)", "rgba(244, 114, 182, 0.35)");
-    c.fillStyle = "rgba(255,255,255,0.85)";
-    [getPt(119), getPt(348)].forEach((p) => {
+  if (fx === "glass_skin") {
+    applyNaturalSkin(5.5, 0.5, "rgba(255, 250, 246, 0.25)");
+    // Dewy highlight tipis di tulang pipi & ujung hidung
+    c.save();
+    c.globalCompositeOperation = "screen";
+    [leftCheek, rightCheek, nose].forEach((pt) => {
+      const g = c.createRadialGradient(pt.x, pt.y - 4, 1, pt.x, pt.y - 4, eyeDist * 0.24);
+      g.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+      g.addColorStop(1, "rgba(255, 255, 255, 0)");
+      c.fillStyle = g;
       c.beginPath();
-      c.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+      c.arc(pt.x, pt.y - 4, eyeDist * 0.24, 0, Math.PI * 2);
       c.fill();
     });
-  } else if (fx === "peach_glam") {
-    applyMakeup("rgba(249, 115, 22, 0.38)", "rgba(251, 146, 60, 0.32)");
-  } else if (fx === "red_velvet") {
-    applyMakeup("rgba(190, 18, 60, 0.55)", "rgba(225, 29, 72, 0.22)");
-  } else if (fx === "berry_gloss") {
-    applyMakeup("rgba(136, 19, 55, 0.48)", "rgba(190, 24, 93, 0.25)");
+    c.restore();
+  } else if (fx === "ring_light") {
+    applyNaturalSkin(5, 0.48, "rgba(255, 246, 238, 0.36)");
+    c.save();
+    c.fillStyle = "rgba(255, 255, 255, 0.78)";
+    [leftIris, rightIris].forEach((ir) => {
+      c.beginPath();
+      c.arc(ir.x - 1.5, ir.y - 1.5, Math.max(1.5, eyeDist * 0.02), 0, Math.PI * 2);
+      c.fill();
+    });
+    c.restore();
+  } else if (fx === "sunkissed") {
+    applyNaturalSkin(4.5, 0.44, "rgba(255, 232, 210, 0.3)");
+    applySubtleTint("rgba(215, 115, 95, 0.16)", "rgba(235, 130, 95, 0.15)");
+  } else if (fx === "rosy_mlbb") {
+    applyNaturalSkin(4.5, 0.45, "rgba(255, 242, 244, 0.26)");
+    applySubtleTint("rgba(218, 98, 118, 0.19)", "rgba(236, 120, 140, 0.14)");
+  } else if (fx === "peach_mist") {
+    applyNaturalSkin(4.8, 0.46, "rgba(255, 236, 222, 0.32)");
+    applySubtleTint("rgba(232, 122, 104, 0.17)", "rgba(244, 145, 118, 0.15)");
+  } else if (fx === "prikitiw") {
+    if (!window.suleHeadImg) {
+      window.suleHeadImg = new Image();
+      window.suleHeadImg.src = "sule.jpg";
+    }
+    const sImg = window.suleHeadImg;
+    if (sImg.complete && sImg.naturalWidth > 0) {
+      const faceCenter = getPt(168);
+      const headW = eyeDist * 3.15;
+      const headH = headW * (sImg.naturalHeight / sImg.naturalWidth);
+
+      c.save();
+      c.translate(faceCenter.x, faceCenter.y + eyeDist * 0.25);
+      c.rotate(angle);
+      c.drawImage(sImg, -headW / 2, -headH * 0.44, headW, headH);
+      c.restore();
+    }
+
+    if (mouthOpen) {
+      c.save();
+      const bx = rightCheek.x + eyeDist * 0.65;
+      const by = rightCheek.y - eyeDist * 0.25;
+      c.fillStyle = "#facc15";
+      c.strokeStyle = "#18181b";
+      c.lineWidth = 3;
+      c.font = `800 ${Math.round(eyeDist * 0.36)}px 'Plus Jakarta Sans', sans-serif`;
+      c.textAlign = "center";
+      c.strokeText("PRIKITIW!", bx, by);
+      c.fillText("PRIKITIW!", bx, by);
+      c.restore();
+    }
   } else if (fx === "ny2027") {
-    c.save();
-    c.translate(forehead.x, forehead.y - eyeDist * 0.55);
-    c.rotate(angle);
-    c.fillStyle = "#fbbf24";
-    c.font = `700 ${Math.round(eyeDist * 0.45)}px 'JetBrains Mono', monospace`;
-    c.textAlign = "center";
-    c.fillText("★ 2027 ★", 0, 0);
-    c.restore();
-  } else if (fx === "coquette") {
-    applyMakeup("rgba(244, 114, 182, 0.35)", "rgba(244, 114, 182, 0.28)");
-    c.save();
-    c.translate(forehead.x, forehead.y - eyeDist * 0.48);
-    c.rotate(angle);
-    c.fillStyle = "#f472b6";
-    c.beginPath();
-    c.moveTo(0, 0); c.lineTo(-eyeDist * 0.3, -eyeDist * 0.16); c.lineTo(-eyeDist * 0.3, eyeDist * 0.16);
-    c.moveTo(0, 0); c.lineTo(eyeDist * 0.3, -eyeDist * 0.16); c.lineTo(eyeDist * 0.3, eyeDist * 0.16);
-    c.fill();
-    c.restore();
-  } else if (fx === "sunglasses") {
     c.save();
     c.translate((leftEye.x + rightEye.x) / 2, (leftEye.y + rightEye.y) / 2);
     c.rotate(angle);
-    c.fillStyle = "#111113";
-    const gw = eyeDist * 0.65;
-    const gh = eyeDist * 0.36;
-    c.fillRect(-gw - 6, -gh / 2, gw, gh);
-    c.fillRect(6, -gh / 2, gw, gh);
-    c.fillRect(-6, -4, 12, 5);
+    c.strokeStyle = "#fbbf24";
+    c.fillStyle = "rgba(251, 191, 36, 0.2)";
+    c.lineWidth = Math.max(3, eyeDist * 0.045);
+    const r = eyeDist * 0.34;
+    c.beginPath();
+    c.arc(-eyeDist * 0.5, 0, r, 0, Math.PI * 2);
+    c.arc(eyeDist * 0.5, 0, r, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "#fbbf24";
+    c.font = `800 ${Math.round(eyeDist * 0.36)}px 'JetBrains Mono', monospace`;
+    c.textAlign = "center";
+    c.fillText("20   27", 0, eyeDist * 0.12);
     c.restore();
-  } else if (fx === "cat") {
+  } else if (fx === "puppy") {
     c.save();
-    c.translate(forehead.x, forehead.y - eyeDist * 0.35);
+    c.translate(forehead.x, forehead.y - eyeDist * 0.25);
     c.rotate(angle);
-    c.fillStyle = "#18181b";
+    c.fillStyle = "#92400e";
     c.beginPath();
-    c.moveTo(-eyeDist * 0.7, 0); c.lineTo(-eyeDist * 0.5, -eyeDist * 0.55); c.lineTo(-eyeDist * 0.2, -eyeDist * 0.05);
-    c.moveTo(eyeDist * 0.7, 0); c.lineTo(eyeDist * 0.5, -eyeDist * 0.55); c.lineTo(eyeDist * 0.2, -eyeDist * 0.05);
+    c.ellipse(-eyeDist * 0.78, eyeDist * 0.15, eyeDist * 0.22, eyeDist * 0.45, 0.35, 0, Math.PI * 2);
+    c.ellipse(eyeDist * 0.78, eyeDist * 0.15, eyeDist * 0.22, eyeDist * 0.45, -0.35, 0, Math.PI * 2);
     c.fill();
     c.restore();
-    c.fillStyle = "#f472b6";
+
+    c.fillStyle = "#27272a";
     c.beginPath();
-    c.arc(nose.x, nose.y, eyeDist * 0.09, 0, Math.PI * 2);
+    c.ellipse(nose.x, nose.y, eyeDist * 0.14, eyeDist * 0.1, 0, 0, Math.PI * 2);
     c.fill();
+
+    if (mouthOpen) {
+      c.fillStyle = "#fb7185";
+      c.beginPath();
+      c.ellipse(lowerLip.x, lowerLip.y + eyeDist * 0.16, eyeDist * 0.15, eyeDist * 0.22, 0, 0, Math.PI * 2);
+      c.fill();
+    }
   }
 }
 
