@@ -467,6 +467,7 @@ function refreshLdrVideoLayout() {
 }
 
 function cleanupLdr() {
+  if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
   Object.values(state.calls).forEach((c) => c && c.close());
   Object.values(state.conns).forEach((c) => c && c.close());
   if (state.peer) {
@@ -622,11 +623,18 @@ async function createLdrRoom() {
   const peer = new Peer("naufaldz-pb-" + code, PEER_CONFIG);
   state.peer = peer;
 
-  peer.on("open", () => {
+    peer.on("open", () => {
     document.getElementById("roomCodeDisplay").textContent = code;
     document.getElementById("ldrSetupView").classList.add("hidden");
     document.getElementById("ldrActiveView").classList.remove("hidden");
     refreshLdrVideoLayout();
+
+    if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
+    state.heartbeatTimer = setInterval(() => {
+      if (state.peer && !state.peer.destroyed && state.peer.disconnected) {
+        state.peer.reconnect();
+      }
+    }, 15000);
   });
 
   peer.on("disconnected", () => {
