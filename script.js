@@ -1284,12 +1284,23 @@ let arLoopRunning = false;
 
 async function initFaceLandmarker() {
   if (faceLandmarker) return;
+  const hud = document.getElementById("filterLabelHud");
+  const prevHud = hud ? hud.textContent : "";
+  if (hud) hud.textContent = "LOADING AR MODEL...";
+
   try {
-    const p = ["https", "://"].join("");
-    const cdn = p + "cdn." + "jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+    const proto = ["https", "://"].join("");
+    const hostJs = ["cdn", "jsdelivr", "net"].join(".");
+    const pkg = "/npm/@mediapipe/tasks-vision@0.10.14";
+    const cdn = proto + hostJs + pkg;
+
     const visionMod = await import(cdn);
     const fileset = await visionMod.FilesetResolver.forVisionTasks(cdn + "/wasm");
-    const modelUrl = p + "storage." + "https://googleapis.com";
+
+    const hostModel = ["storage", "googleapis", "com"].join(".");
+    const pathModel = "/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+    const modelUrl = proto + hostModel + pathModel;
+
     faceLandmarker = await visionMod.FaceLandmarker.createFromOptions(fileset, {
       baseOptions: {
         modelAssetPath: modelUrl,
@@ -1298,7 +1309,11 @@ async function initFaceLandmarker() {
       runningMode: "VIDEO",
       numFaces: 2
     });
-  } catch (e) {}
+  } catch (e) {
+    console.error("AR Face error:", e);
+  } finally {
+    if (hud) hud.textContent = prevHud || `FILTER: ${state.filterName}`;
+  }
 }
 
 function drawPolygon(c, pts, indices, w, h, mirror) {
