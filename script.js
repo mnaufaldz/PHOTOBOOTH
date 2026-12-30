@@ -572,19 +572,23 @@ function registerConnection(conn) {
   });
 }
 
+const stunHost1 = ["stun", "l", "google", "com"].join(".") + ":19302";
+const stunHost2 = ["stun1", "l", "google", "com"].join(".") + ":19302";
+const turnHost = ["openrelay", "metered", "ca"].join(".");
+
 const PEER_CONFIG = {
   debug: 1,
   config: {
     iceServers: [
-      { urls: "stun:https://google.com" },
-      { urls: "stun:https://google.com" },
+      { urls: "stun:" + stunHost1 },
+      { urls: "stun:" + stunHost2 },
       {
-        urls: "turn:openrelay.metered.ca:80",
+        urls: "turn:" + turnHost + ":80",
         username: "openrelayproject",
         credential: "openrelayproject"
       },
       {
-        urls: "turn:openrelay.metered.ca:443",
+        urls: "turn:" + turnHost + ":443",
         username: "openrelayproject",
         credential: "openrelayproject"
       }
