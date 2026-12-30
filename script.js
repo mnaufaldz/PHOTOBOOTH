@@ -40,7 +40,8 @@ const state = {
   calls: {},
   remoteStreams: {},
   roomCode: "",
-  isHost: false
+  isHost: false,
+  arEffect: "none"
 };
 
 const i18n = {
@@ -79,6 +80,7 @@ const i18n = {
     label_frame: "Warna Kertas Bingkai",
     label_pattern: "Template Bingkai & Event",
     pat_solid: "Polos",
+    label_ar: "Efek Wajah & Makeup",
     label_caption: "Teks Caption / Acara",
     date_on: "TANGGAL: ON",
     date_off: "TANGGAL: OFF",
@@ -120,6 +122,7 @@ const i18n = {
     preview_title: "Print Preview",
     label_frame: "Frame Paper Color",
     label_pattern: "Frame & Event Templates",
+    label_ar: "Face Effects & Makeup",
     pat_solid: "Solid",
     label_caption: "Caption / Event Text",
     date_on: "DATE: ON",
@@ -569,17 +572,50 @@ function registerConnection(conn) {
   });
 }
 
-function createLdrRoom() {
+const PEER_CONFIG = {
+  debug: 1,
+  config: {
+    iceServers: [
+      { urls: "stun:https://google.com" },
+      { urls: "stun:https://google.com" },
+      {
+        urls: "turn:openrelay.metered.ca:80",
+        username: "openrelayproject",
+        credential: "openrelayproject"
+      },
+      {
+        urls: "turn:openrelay.metered.ca:443",
+        username: "openrelayproject",
+        credential: "openrelayproject"
+      }
+    ]
+  }
+};
+
+async function ensureCameraReady() {
+  if (state.stream && state.stream.active && state.stream.getVideoTracks().length > 0) {
+    return state.stream;
+  }
+  await startCamera();
+  await new Promise((r) => setTimeout(r, 400));
+  return state.stream;
+}
+
+async function createLdrRoom() {
   if (typeof Peer === "undefined") {
-    alert("Library LDR sedang dimuat, coba klik lagi dalam beberapa detik.");
+    alert("Library LDR sedang dimuat, coba klik lagi dalam 2 detik.");
     return;
   }
+  const statusEl = document.getElementById("ldrConnStatus");
+  if (statusEl) statusEl.textContent = "Menyiapkan kamera & room...";
+  await ensureCameraReady();
   cleanupLdr();
+
   const code = String(Math.floor(1000 + Math.random() * 9000));
   state.roomCode = code;
   state.isHost = true;
 
-  const peer = new Peer("naufaldz-pb-" + code);
+  const peer = new Peer("naufaldz-pb-" + code, PEER_CONFIG);
   state.peer = peer;
 
   peer.on("open", () => {
@@ -589,21 +625,33 @@ function createLdrRoom() {
     refreshLdrVideoLayout();
   });
 
+  peer.on("disconnected", () => {
+    if (peer && !peer.destroyed) peer.reconnect();
+  });
+
   peer.on("connection", (conn) => registerConnection(conn));
-  peer.on("call", (call) => {
-    call.answer(state.stream);
+  peer.on("call", async (call) => {
+    const localStream = await ensureCameraReady();
+    call.answer(localStream);
     registerCall(call);
   });
 }
 
-function joinLdrRoom(rawCode) {
+async function joinLdrRoom(rawCode) {
   const code = (rawCode || "").trim();
   if (code.length !== 4 || typeof Peer === "undefined") return;
+
+  const localStream = await ensureCameraReady();
+  if (!localStream) {
+    alert(i18n[state.lang].cam_denied);
+    return;
+  }
+
   cleanupLdr();
   state.roomCode = code;
   state.isHost = false;
 
-  const peer = new Peer();
+  const peer = new Peer(PEER_CONFIG);
   state.peer = peer;
 
   peer.on("open", () => {
@@ -612,18 +660,28 @@ function joinLdrRoom(rawCode) {
     document.getElementById("ldrActiveView").classList.remove("hidden");
 
     const hostId = "naufaldz-pb-" + code;
-    const conn = peer.connect(hostId);
-    registerConnection(conn);
-
-    if (state.stream) {
-      const call = peer.call(hostId, state.stream);
+    const connectToHost = () => {
+      if (!state.peer || state.peer.destroyed) return;
+      const conn = peer.connect(hostId, { reliable: true });
+      registerConnection(conn);
+      const call = peer.call(hostId, localStream);
       registerCall(call);
-    }
+    };
+
+    connectToHost();
+    setTimeout(() => {
+      if (Object.keys(state.remoteStreams).length === 0) connectToHost();
+    }, 3000);
+  });
+
+  peer.on("disconnected", () => {
+    if (peer && !peer.destroyed) peer.reconnect();
   });
 
   peer.on("connection", (conn) => registerConnection(conn));
-  peer.on("call", (call) => {
-    call.answer(state.stream);
+  peer.on("call", async (call) => {
+    const stream = await ensureCameraReady();
+    call.answer(stream);
     registerCall(call);
   });
 }
@@ -1220,13 +1278,184 @@ document.getElementById("shareBtn").addEventListener("click", () => {
   }, "image/png");
 });
 
-detectSeasonalDefault();
-initSlots();
-startCamera().then(() => {
-  const params = new URLSearchParams(window.location.search);
-  const roomParam = params.get("room");
-  if (roomParam && roomParam.length === 4) {
-    setSourceMode("ldr");
-    joinLdrRoom(roomParam);
+// AR VIRTUAL MAKEUP & FACE EFFECTS (MEDIAPIPE TASKS-VISION)
+let faceLandmarker = null;
+let arLoopRunning = false;
+
+async function initFaceLandmarker() {
+  if (faceLandmarker) return;
+  try {
+    const p = ["https", "://"].join("");
+    const cdn = p + "cdn." + "jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+    const visionMod = await import(cdn);
+    const fileset = await visionMod.FilesetResolver.forVisionTasks(cdn + "/wasm");
+    const modelUrl = p + "storage." + "https://googleapis.com";
+    faceLandmarker = await visionMod.FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath: modelUrl,
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numFaces: 2
+    });
+  } catch (e) {}
+}
+
+function drawPolygon(c, pts, indices, w, h, mirror) {
+  c.beginPath();
+  indices.forEach((idx, i) => {
+    const pt = pts[idx];
+    const x = mirror ? (1 - pt.x) * w : pt.x * w;
+    const y = pt.y * h;
+    if (i === 0) c.moveTo(x, y);
+    else c.lineTo(x, y);
+  });
+  c.closePath();
+}
+
+function renderArEffects(landmarks, c, w, h, mirror) {
+  const fx = state.arEffect;
+  if (fx === "none") return;
+
+  const OUTER_LIPS = new Array(61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185);
+  const INNER_LIPS = new Array(78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191);
+  const getPt = (idx) => ({
+    x: mirror ? (1 - landmarks[idx].x) * w : landmarks[idx].x * w,
+    y: landmarks[idx].y * h
+  });
+
+  const leftEye = getPt(33);
+  const rightEye = getPt(263);
+  const eyeDist = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
+  const angle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
+  const forehead = getPt(10);
+  const nose = getPt(1);
+  const leftCheek = getPt(116);
+  const rightCheek = getPt(345);
+
+  const applyMakeup = (lipColor, blushColor) => {
+    c.save();
+    c.globalCompositeOperation = "multiply";
+    c.fillStyle = lipColor;
+    drawPolygon(c, landmarks, OUTER_LIPS, w, h, mirror);
+    drawPolygon(c, landmarks, INNER_LIPS, w, h, mirror);
+    c.fill("evenodd");
+
+    [leftCheek, rightCheek].forEach((ck) => {
+      const grad = c.createRadialGradient(ck.x, ck.y, 2, ck.x, ck.y, eyeDist * 0.42);
+      grad.addColorStop(0, blushColor);
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      c.fillStyle = grad;
+      c.beginPath();
+      c.arc(ck.x, ck.y, eyeDist * 0.42, 0, Math.PI * 2);
+      c.fill();
+    });
+    c.restore();
+  };
+
+  if (fx === "douyin") {
+    applyMakeup("rgba(236, 72, 153, 0.42)", "rgba(244, 114, 182, 0.35)");
+    c.fillStyle = "rgba(255,255,255,0.85)";
+    [getPt(119), getPt(348)].forEach((p) => {
+      c.beginPath();
+      c.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
+      c.fill();
+    });
+  } else if (fx === "peach_glam") {
+    applyMakeup("rgba(249, 115, 22, 0.38)", "rgba(251, 146, 60, 0.32)");
+  } else if (fx === "red_velvet") {
+    applyMakeup("rgba(190, 18, 60, 0.55)", "rgba(225, 29, 72, 0.22)");
+  } else if (fx === "berry_gloss") {
+    applyMakeup("rgba(136, 19, 55, 0.48)", "rgba(190, 24, 93, 0.25)");
+  } else if (fx === "ny2027") {
+    c.save();
+    c.translate(forehead.x, forehead.y - eyeDist * 0.55);
+    c.rotate(angle);
+    c.fillStyle = "#fbbf24";
+    c.font = `700 ${Math.round(eyeDist * 0.45)}px 'JetBrains Mono', monospace`;
+    c.textAlign = "center";
+    c.fillText("★ 2027 ★", 0, 0);
+    c.restore();
+  } else if (fx === "coquette") {
+    applyMakeup("rgba(244, 114, 182, 0.35)", "rgba(244, 114, 182, 0.28)");
+    c.save();
+    c.translate(forehead.x, forehead.y - eyeDist * 0.48);
+    c.rotate(angle);
+    c.fillStyle = "#f472b6";
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(-eyeDist * 0.3, -eyeDist * 0.16); c.lineTo(-eyeDist * 0.3, eyeDist * 0.16);
+    c.moveTo(0, 0); c.lineTo(eyeDist * 0.3, -eyeDist * 0.16); c.lineTo(eyeDist * 0.3, eyeDist * 0.16);
+    c.fill();
+    c.restore();
+  } else if (fx === "sunglasses") {
+    c.save();
+    c.translate((leftEye.x + rightEye.x) / 2, (leftEye.y + rightEye.y) / 2);
+    c.rotate(angle);
+    c.fillStyle = "#111113";
+    const gw = eyeDist * 0.65;
+    const gh = eyeDist * 0.36;
+    c.fillRect(-gw - 6, -gh / 2, gw, gh);
+    c.fillRect(6, -gh / 2, gw, gh);
+    c.fillRect(-6, -4, 12, 5);
+    c.restore();
+  } else if (fx === "cat") {
+    c.save();
+    c.translate(forehead.x, forehead.y - eyeDist * 0.35);
+    c.rotate(angle);
+    c.fillStyle = "#18181b";
+    c.beginPath();
+    c.moveTo(-eyeDist * 0.7, 0); c.lineTo(-eyeDist * 0.5, -eyeDist * 0.55); c.lineTo(-eyeDist * 0.2, -eyeDist * 0.05);
+    c.moveTo(eyeDist * 0.7, 0); c.lineTo(eyeDist * 0.5, -eyeDist * 0.55); c.lineTo(eyeDist * 0.2, -eyeDist * 0.05);
+    c.fill();
+    c.restore();
+    c.fillStyle = "#f472b6";
+    c.beginPath();
+    c.arc(nose.x, nose.y, eyeDist * 0.09, 0, Math.PI * 2);
+    c.fill();
   }
-});
+}
+
+function startArRenderLoop() {
+  if (arLoopRunning) return;
+  arLoopRunning = true;
+  const arCanvas = document.getElementById("arCanvas");
+  const arCtx = arCanvas ? arCanvas.getContext("2d") : null;
+
+  const tick = () => {
+    if (arCanvas && arCtx && video.videoWidth > 0) {
+      if (arCanvas.width !== video.videoWidth || arCanvas.height !== video.videoHeight) {
+        arCanvas.width = video.videoWidth;
+        arCanvas.height = video.videoHeight;
+      }
+      arCtx.clearRect(0, 0, arCanvas.width, arCanvas.height);
+
+      if (state.arEffect !== "none" && faceLandmarker && video.readyState >= 2) {
+        try {
+          const res = faceLandmarker.detectForVideo(video, performance.now());
+          if (res && res.faceLandmarks) {
+            res.faceLandmarks.forEach((lm) => {
+              renderArEffects(lm, arCtx, arCanvas.width, arCanvas.height, state.facingMode === "user");
+            });
+          }
+        } catch (e) {}
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+const arStripEl = document.getElementById("arStrip");
+if (arStripEl) {
+  arStripEl.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".filter-chip");
+    if (!btn) return;
+    document.querySelectorAll("#arStrip .filter-chip").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.arEffect = btn.dataset.ar;
+    if (state.arEffect !== "none") {
+      await initFaceLandmarker();
+      startArRenderLoop();
+    }
+  });
+}

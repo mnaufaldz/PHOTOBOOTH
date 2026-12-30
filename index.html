@@ -90,6 +90,8 @@
            <video id="remoteVideo2" class="remote-vid hidden" autoplay playsinline></video>
            <video id="remoteVideo3" class="remote-vid hidden" autoplay playsinline></video>
 
+           <canvas id="arCanvas" class="ar-overlay-canvas"></canvas>
+
           <div id="cameraFallback" class="camera-fallback hidden">
             <p data-i18n="cam_denied">Akses kamera tidak aktif atau ditolak. Izinkan kamera di browser atau gunakan mode Galeri.</p>
             <button id="retryCamBtn" class="btn-secondary" type="button" data-i18n="retry_cam">Aktifkan Kamera</button>
@@ -187,6 +189,22 @@
             <button type="button" class="filter-chip" data-filter="contrast(1.28) saturate(1.25) brightness(0.95)">High Contrast</button>
           </div>
         </div>
+
+        <div class="control-group">
+          <label class="control-label" data-i18n="label_ar">Efek Wajah & Makeup</label>
+          <div class="filter-strip" id="arStrip">
+            <button type="button" class="filter-chip active" data-ar="none">Polos</button>
+            <button type="button" class="filter-chip" data-ar="douyin">Douyin Makeup</button>
+            <button type="button" class="filter-chip" data-ar="peach_glam">Peach Glam</button>
+            <button type="button" class="filter-chip" data-ar="red_velvet">Red Velvet</button>
+            <button type="button" class="filter-chip" data-ar="berry_gloss">Berry Gloss</button>
+            <button type="button" class="filter-chip" data-ar="ny2027">New Year 2027</button>
+            <button type="button" class="filter-chip" data-ar="coquette">Coquette Bow</button>
+            <button type="button" class="filter-chip" data-ar="sunglasses">Sunglasses</button>
+            <button type="button" class="filter-chip" data-ar="cat">Cute Cat</button>
+          </div>
+        </div>
+
 
         <div class="slots-bar">
           <div class="slots-header">
